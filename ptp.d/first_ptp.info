@@ -1,0 +1,297 @@
+iru-u@IRU-U:~$ sudo tcpdump -i  enp3s0 -n udp port 319 or port 320  ^C
+iru-u@IRU-U:~$ sudo apt update && sudo apt install -y linuxptp  ^C
+iru-u@IRU-U:~$ sudo ethtool -T enp1s0d2 ^C
+iru-u@IRU-U:~$ sudo ethtool enp1s0d2  ^C
+iru-u@IRU-U:~$ sudo apt update && sudo apt install -y ethtool ^C
+iru-u@IRU-U:~$ sudo nano /etc/netplan/50-cloud-init.yaml
+
+
+
+# clock correction
+preset time
+sudo phc_ctl /dev/ptp0 set < iru-u # result + 37 sec 
+sudo phc_ctl /dev/ptp1 set < iru-l
+
+
+sudo ptp4l -i enp1s0d2 -m -s -H --domain 127 --step_threshold 0.0 --first_step_threshold 0.0
+	ptp4l[65336.700]: rms 38236064146 max 38236279317 freq -500000 +/-   0 delay -15170 +/- 2493
+sudo phc_ctl /dev/ptp1 adj 37 # from rms 38236064146
+
+
+
+sudo ptp4l -i enp1s0d2 -m -s -H --domain 127 --step_threshold 0.0 --first_step_threshold 0.0
+	ptp4l[65445.914]: rms 1176001721 max 1176221654 freq -500000 +/-   0 delay -9297 +/- 1061
+
+sudo phc_ctl /dev/ptp1 adj 1.18 # 1.18 # from rms 1176001721
+
+# sync Ubuntu
+sudo phc2sys -s enp1s0d2 -c CLOCK_REALTIME -m -O 0
+[sudo] password for iru-l: 
+	phc2sys[68443.920]: CLOCK_REALTIME phc offset -39334413105 s0 freq +96785843 delay    549
+	phc2sys[68444.920]: CLOCK_REALTIME phc offset -39441640128 s1 freq  -48447 delay    579
+	phc2sys[68445.921]: CLOCK_REALTIME phc offset -36996205351 s2 freq -100000000 delay    704
+	phc2sys[68446.960]: CLOCK_REALTIME phc offset -36901750627 s2 freq -100000000 delay    907
+	phc2sys[68448.005]: CLOCK_REALTIME phc offset -36806797000 s2 freq -100000000 delay    910
+	phc2sys[68449.094]: CLOCK_REALTIME phc offset -36707883166 s2 freq -100000000 delay    913
+	phc2sys[68450.139]: CLOCK_REALTIME phc offset -36612929301 s2 freq -100000000 delay    916
+	phc2sys[68451.184]: CLOCK_REALTIME phc offset -36517975392 s2 freq -100000000 delay    914
+	phc2sys[68452.203]: CLOCK_REALTIME phc offset -36425345229 s2 freq -100000000 delay    658
+	phc2sys[68453.230]: CLOCK_REALTIME phc offset -36332056495 s2 freq -100000000 delay    909
+
+36332056495 < too match!
+sudo timedatectl set-ntp false
+sudo phc_ctl /dev/ptp1 get # sudo phc_ctl /dev/ptp0 get (iru-u)
+sudo phc2sys -s enp1s0d2 -c CLOCK_REALTIME -m -O 0 -F 0.1
+
+	phc2sys[68968.135]: CLOCK_REALTIME phc offset       -61 s2 freq  -49037 delay    712
+	phc2sys[68969.135]: CLOCK_REALTIME phc offset       -13 s2 freq  -49007 delay    703
+	phc2sys[68970.135]: CLOCK_REALTIME phc offset        25 s2 freq  -48973 delay    705
+	phc2sys[68971.135]: CLOCK_REALTIME phc offset        94 s2 freq  -48897 delay    700
+	phc2sys[68972.135]: CLOCK_REALTIME phc offset        13 s2 freq  -48950 delay    700
+	
+
+
+checked again on iru-u
+	phc2sys[66165.507]: CLOCK_REALTIME phc offset         4 s2 freq  -22933 delay    795
+	phc2sys[66166.507]: CLOCK_REALTIME phc offset        -1 s2 freq  -22937 delay    797
+	phc2sys[66167.507]: CLOCK_REALTIME phc offset        -6 s2 freq  -22942 delay    798
+	phc2sys[66168.508]: CLOCK_REALTIME phc offset       -22 s2 freq  -22960 delay    797
+	phc2sys[66169.508]: CLOCK_REALTIME phc offset        -9 s2 freq  -22954 delay    781
+	phc2sys[66170.508]: CLOCK_REALTIME phc offset       -15 s2 freq  -22962 delay    790
+	phc2sys[66171.508]: CLOCK_REALTIME phc offset         2 s2 freq  -22950 delay    799
+	phc2sys[66172.508]: CLOCK_REALTIME phc offset       -23 s2 freq  -22974 delay    837
+	
+
+Итог всей работы
+
+Ваш сервер полностью настроен для вещания вещательного уровня:
+1. Физический уровень: Высокоскоростная PCIe-карта enp1s0d2 избавлена от конфликтов IP-адресов, изолирована в своей медиасети и работает на скорости 10 Гбит/с.
+2. Аппаратная синхронизация (PTP): Чип сетевой карты привязан напрямую к спутниковому Grandmaster-генератору по профилю SMPTE ST 2059-2 с точностью до 17 наносекунд.
+3. Системная синхронизация (ОС): Операционная система Ubuntu через утилиту phc2sys намертво залочена на время медиакарты с точностью до 40 наносекунд.
+Вся инфраструктура работает как единые монолитные атомные часы. Вы можете запускать любой вещательный софт и передавать/принимать HD-видео по стандарту SMPTE ST 2110. Кадры не будут дропаться, а аудио- и видеопотоки будут идеально синхронизированы между собой.
+
+
+# автоматизация
+sudo phc_ctl /dev/ptp1 get  ^C
+sudo nano /etc/systemd/system/ptp4l-media.service
+sudo nano /etc/systemd/system/phc2sys-media.service
+sudo systemctl daemon-reload
+sudo systemctl enable ptp4l-media.service
+sudo systemctl enable phc2sys-media.service
+Created symlink /etc/systemd/system/multi-user.target.wants/ptp4l-media.service → /etc/systemd/system/ptp4l-media.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/phc2sys-media.service → /etc/systemd/system/phc2sys-media.service.
+
+
+
+sudo systemctl start ptp4l-media.service
+sudo systemctl start phc2sys-media.service
+
+# check 
+sudo journalctl -u ptp4l-media.service -f
+	ec 10 12:12:14 IRU-L ptp4l[17712]: ptp4l[69559.077]: port 0 (/var/run/ptp4l): INITIALIZING to LISTENING on INIT_COMPLETE
+	Dec 10 12:12:14 IRU-L ptp4l[17712]: [69559.077] port 0 (/var/run/ptp4l): INITIALIZING to LISTENING on INIT_COMPLETE
+	Dec 10 12:12:14 IRU-L ptp4l[17712]: [69559.077] port 0 (/var/run/ptp4lro): INITIALIZING to LISTENING on INIT_COMPLETE
+	Dec 10 12:12:14 IRU-L ptp4l[17712]: ptp4l[69559.077]: port 0 (/var/run/ptp4lro): INITIALIZING to LISTENING on INIT_COMPLETE
+	Dec 10 12:12:14 IRU-L ptp4l[17712]: ptp4l[69559.109]: port 1 (enp1s0d2): new foreign master 8c1f64.fffe.40d6cc-1
+	Dec 10 12:12:14 IRU-L ptp4l[17712]: [69559.109] port 1 (enp1s0d2): new foreign master 8c1f64.fffe.40d6cc-1
+	Dec 10 12:12:15 IRU-L ptp4l[17712]: ptp4l[69559.609]: selected best master clock 8c1f64.fffe.40d6cc
+	Dec 10 12:12:15 IRU-L ptp4l[17712]: ptp4l[69559.609]: port 1 (enp1s0d2): LISTENING to UNCALIBRATED on RS_SLAVE
+	Dec 10 12:12:15 IRU-L ptp4l[17712]: [69559.609] selected best master clock 8c1f64.fffe.40d6cc
+	Dec 10 12:12:15 IRU-L ptp4l[17712]: [69559.609] port 1 (enp1s0d2): LISTENING to UNCALIBRATED on RS_SLAVE
+
+sudo journalctl -u phc2sys-media.service -f
+	Dec 10 12:24:52 IRU-L phc2sys[17717]: [70317.185] CLOCK_REALTIME phc offset       -18 s2 freq  -48455 delay    783
+	Dec 10 12:24:53 IRU-L phc2sys[17717]: phc2sys[70318.185]: CLOCK_REALTIME phc offset       -11 s2 freq  -48453 delay    782
+	Dec 10 12:24:53 IRU-L phc2sys[17717]: [70318.185] CLOCK_REALTIME phc offset       -11 s2 freq  -48453 delay    782
+	Dec 10 12:24:54 IRU-L phc2sys[17717]: phc2sys[70319.185]: CLOCK_REALTIME phc offset        -5 s2 freq  -48450 delay    784
+	Dec 10 12:24:54 IRU-L phc2sys[17717]: [70319.185] CLOCK_REALTIME phc offset        -5 s2 freq  -48450 delay    784
+	Dec 10 12:24:55 IRU-L phc2sys[17717]: phc2sys[70320.185]: CLOCK_REALTIME phc offset        -4 s2 freq  -48451 delay    785
+	Dec 10 12:24:55 IRU-L phc2sys[17717]: [70320.185] CLOCK_REALTIME phc offset        -4 s2 freq  -48451 delay    785
+
+
+
+
+via softlab
+cat /etc/forward/ptp.conf
+[global]
+clientOnly		1
+clock_type		OC
+network_transport	UDPv4
+delay_mechanism		E2E
+time_stamping		hardware
+use_syslog		1
+verbose			1
+logging_level		6
+
+# Добавляем ваш вещательный домен SMPTE 2110:
+domainNumber            127
+
+# Разрешаем плате мгновенно прыгать во времени на старте:
+step_threshold          0.0
+first_step_threshold    0.0
+
+cat /etc/forward/ptp.conf.bak
+[global]
+clientOnly		1
+clock_type		OC
+network_transport	UDPv4
+delay_mechanism		E2E
+time_stamping		hardware
+use_syslog		1
+verbose			0
+logging_level		5
+
+
+
+
+ls /etc/forward/
+ptp-210018.conf  ptp.conf  ptp.conf.bak
+sudo rm /etc/forward/ptp-210018.conf
+sudo systemctl daemon-reload
+
+ls -l /sys/class/forward/
+total 0
+lrwxrwxrwx 1 root root 0 Dec 10 16:51 fd2110-210018 -> ../..
+sudo systemctl start forward-ptp@210018.service
+
+sudo ip link set enp1s0d1 down
+sudo systemctl restart forward-ptp@210018.service
+sudo journalctl -u forward-ptp@210018.service -f
+	Dec 10 18:05:06 IRU-L ptp4l[3623]: [4397.743] selected best master clock 8c1f64.fffe.40d6cc
+	Dec 10 18:05:06 IRU-L ptp4l[3623]: [4397.743] port 2 (enp1s0d2): LISTENING to UNCALIBRATED on RS_SLAVE
+
+
+
+
+# вот на этом поехал FD-2110
+sudo nano /etc/forward/ptp-210018.conf
+[global]
+clientOnly              1
+clock_type              OC
+network_transport       UDPv4
+time_stamping           hardware
+use_syslog              1
+verbose                 1
+logging_level           7
+summary_interval        0
+domainNumber            127
+step_threshold          0.0
+first_step_threshold    0.0
+
+# Полностью отключаем двухсторонние запросы задержки (убирает tx timestamp timeout):
+delay_mechanism         None
+
+# Оставляем стандартный таймаут
+tx_timestamp_timeout    10
+
+
+
+log:
+Dec 10 18:56:13 IRU-L sh[3906]: ptp4l[7464.393]: port 2 (enp1s0d2): UNCALIBRATED to SLAVE on MASTER_CLOCK_SELECTED
+Dec 10 18:56:13 IRU-L ptp4l[3906]: [7464.393] port 2 (enp1s0d2): UNCALIBRATED to SLAVE on MASTER_CLOCK_SELECTED
+Dec 10 18:56:14 IRU-L sh[3906]: ptp4l[7465.143]: rms 1679792 max 1880071 freq -375000 +/- 330719
+...
+...
+Dec 10 18:58:20 IRU-L ptp4l[3906]: [7591.195] rms   12 max   27 freq  -3140 +/-  16
+
+
+
+
+
+
+
+
+
+
+
+root@IRU-L:/home/iru-l# ls /var/run/forward
+ptp-210018
+root@IRU-L:/home/iru-l# pmc -u -s /var/run/forward/ptp-210018 'GET TIME_STATUS_NP'
+sending: GET TIME_STATUS_NP
+	ee0b0d.fffe.91e2ae-0 seq 0 RESPONSE MANAGEMENT TIME_STATUS_NP 
+		master_offset              0
+		ingress_time               0
+		cumulativeScaledRateOffset +0.000000000
+		scaledLastGmPhaseChange    0
+		gmTimeBaseIndicator        0
+		lastGmPhaseChange          0x0000'0000000000000000.0000
+		gmPresent                  false
+		gmIdentity                 ee0b0d.fffe.91e2ae
+		
+
+fin 11_12_2026
+cat /etc/forward/ptp-210016.conf
+[global]
+#clientOnly		1
+#clock_type		OC
+#network_transport	UDPv4
+#delay_mechanism		E2E
+#time_stamping		hardware
+#use_syslog		1
+#verbose			0
+#logging_level		5
+clientOnly		1
+clock_type		OC
+network_transport	UDPv4
+time_stamping		hardware
+use_syslog		1
+verbose			1
+logging_level		7
+summary_interval        0
+# assign domainNumber killed sudo pmc -u -s /var/run/forward/ptp-210016 'GET TIME_STATUS_NP'
+domainNumber            127
+step_threshold          0.0
+first_step_threshold    0.0
+
+# Полностью отключаем двухсторонние запросы задержки (убирает tx timestamp timeout):
+delay_mechanism         None
+
+# Оставляем стандартный таймаут
+tx_timestamp_timeout    10
+
+# check status
+sudo pmc -u -d 127 -s /var/run/forward/ptp-210016 'GET TIME_STATUS_NP'
+sending: GET TIME_STATUS_NP
+	ee0b0d.fffe.91666e-0 seq 0 RESPONSE MANAGEMENT TIME_STATUS_NP 
+		master_offset              -15
+		ingress_time               1796975733041115721
+		cumulativeScaledRateOffset +0.000000000
+		scaledLastGmPhaseChange    0
+		gmTimeBaseIndicator        0
+		lastGmPhaseChange          0x0000'0000000000000000.0000
+		gmPresent                  true
+		gmIdentity                 8c1f64.fffe.40d6cc
+
+# ubuntu sync
+sudo phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -m -O 0 -F 0.0 -L 0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

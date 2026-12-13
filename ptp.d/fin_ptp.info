@@ -1,0 +1,67 @@
+# общая идея
+# драйвер от софтлаб запускается как и предусмотрено изготовителем, создает service 
+
+BOARD_ID=$(ls /sys/class/forward/ 2>/dev/null | head -n 1 | sed 's/fd2110-//')
+forward-ptp@${BOARD_ID}.service
+# копирует, если это необходимо
+cp /etc/forward/ptp.conf /etc/forward/ptp-${BOARD_ID}.conf
+# и запускает service
+
+# созданы отдельные дополнительные service
+	softlab-ptp-fix.service < для синхронизации плат FD-2110
+	softlab-phc2sys.service < для синхронизации Ubuntu
+
+softlab-ptp-fix.service
+# запускает скрипт /usr/local/bin/softlab-ptp-fix.sh
+# этот скрипт дожидается появления в системе BOARD_ID (ls /sys/class/forward например fd2110-210016 для iru-u)
+# ищет соответств ptp > ls /sys/class/ptp/ (ptp0 для iru-u)
+# удаляет созданный конфиг rm -f /etc/forward/ptp-${BOARD_ID}.conf
+# записывает на его место собственный конфиг
+# (в нем указан домен 127 и разрешены прыжки по времени)
+# Делает жесткий пинок времени из системы Ubuntu в чип платы (убирает разрыв 57 лет)
+/usr/sbin/phc_ctl /dev/${PTP_DEV} set
+
+# Перезапускает оригинальный сервис СофтЛаб
+/usr/bin/systemctl restart forward-ptp@${BOARD_ID}.service
+
+softlab-phc2sys.service
+# запускает скрипт /usr/local/bin/softlab-phc2sys.sh
+# который посредством команды 
+exec /usr/sbin/phc2sys -s /dev/${PTP_DEV} -c CLOCK_REALTIME -m -O 0 -F 0.0
+# привязывает Ubuntu к ptp
+
+
+проверка состояния:
+sudo journalctl -u softlab-ptp-fix -f
+[sudo] password for iru-u: 
+Dec 11 22:15:11 IRU-U systemd[1]: Starting softlab-ptp-fix.service - SoftLab PTP Dynamic Nanosecond Synchronization Fix...
+Dec 11 22:15:12 IRU-U softlab-ptp-fix.sh[1295]: === SoftLab Автоматизация ===
+Dec 11 22:15:12 IRU-U softlab-ptp-fix.sh[1295]: Найдена плата: 210016
+Dec 11 22:15:12 IRU-U softlab-ptp-fix.sh[1295]: Используются часы: /dev/ptp0
+Dec 11 22:15:12 IRU-U softlab-ptp-fix.sh[1589]: phc_ctl[5.631]: adjusted clock frequency offset to 0.000000ppb
+Dec 11 22:15:12 IRU-U phc_ctl[1589]: [5.631] adjusted clock frequency offset to 0.000000ppb
+Dec 11 22:15:12 IRU-U softlab-ptp-fix.sh[1592]: phc_ctl[5.632]: set clock time to 1797016512.426095507 or Fri Dec 11 22:15:12 2026
+Dec 11 22:15:12 IRU-U phc_ctl[1592]: [5.632] set clock time to 1797016512.426095507 or Fri Dec 11 22:15:12 2026
+Dec 11 22:15:12 IRU-U softlab-ptp-fix.sh[1295]: Синхронизация успешно запущена, ptp4l сам выполнит прыжок в TAI домена 127!
+Dec 11 22:15:12 IRU-U systemd[1]: Finished softlab-ptp-fix.service - SoftLab PTP Dynamic Nanosecond Synchronization Fix.
+
+
+sudo journalctl -u softlab-phc2sys -f
+Dec 11 22:16:20 IRU-U phc2sys[1952]: [73.878] CLOCK_REALTIME phc offset        35 s2 freq  -22893 delay    796
+Dec 11 22:16:21 IRU-U softlab-phc2sys.sh[1952]: phc2sys[74.878]: CLOCK_REALTIME phc offset       -19 s2 freq  -22936 delay    794
+Dec 11 22:16:21 IRU-U phc2sys[1952]: [74.878] CLOCK_REALTIME phc offset       -19 s2 freq  -22936 delay    794
+Dec 11 22:16:22 IRU-U softlab-phc2sys.sh[1952]: phc2sys[75.878]: CLOCK_REALTIME phc offset        55 s2 freq  -22868 delay    795
+Dec 11 22:16:22 IRU-U phc2sys[1952]: [75.878] CLOCK_REALTIME phc offset        55 s2 freq  -22868 delay    795
+
+sudo pmc -u -d 127 -s /var/run/forward/ptp-210016 'GET TIME_STATUS_NP'
+sending: GET TIME_STATUS_NP
+	ee0b0d.fffe.91666e-0 seq 0 RESPONSE MANAGEMENT TIME_STATUS_NP 
+		master_offset              10
+		ingress_time               1797019874098301906
+		cumulativeScaledRateOffset +0.000000000
+		scaledLastGmPhaseChange    0
+		gmTimeBaseIndicator        0
+		lastGmPhaseChange          0x0000'0000000000000000.0000
+		gmPresent                  true
+		gmIdentity                 8c1f64.fffe.40d6cc
+

@@ -1,0 +1,167 @@
+1   mount /home/iru-l to iru-l
+        sshfs iru-l@192.168.2.120:/home/iru-l iru-l
+    mount /home/iru-u to iru-u
+        sshfs iru-u@192.168.2.50:/home/iru-u iru-u
+
+2 найти microtic (посредством host iru-l)
+sudo apt update && sudo apt install -y lldpd
+sudo lldpctl
+Interface:    enp1s0d1, via: LLDP, RID: 2, Time: 0 day, 00:00:42
+  Chassis:     
+    ChassisID:    mac b8:69:f4:25:d9:9d
+    SysName:      MikroTik
+    SysDescr:     MikroTik RouterOS 7.1 (testing) Dec/01/2021 14:07:27 CRS317-1G-16S+
+    MgmtIP:       192.168.88.1
+    MgmtIface:    9
+    Capability:   Bridge, on
+    Capability:   Router, on
+  Port:        
+    PortID:       ifname bridge/ether1
+    TTL:          120
+
+вижу дефолтный IP 192.168.88.1 для Microtic CRS317-1G-16S+ (317 модель с 16 портами), который соединен 
+через enp1s0d1,
+
+добавляю временный адрес 192.168.88.100/24 на интерфейс enp1s0d1 чтобы войти в Microtic
+    sudo ip addr add 192.168.88.100/24 dev enp1s0d1
+вход в Microtic
+    ssh admin@192.168.88.1 (admin/admin)
+в терминале Microtic
+    /interface bridge set [find where name=bridge] igmp-snooping=yes
+    /ip address add address=10.10.10.10/24 interface=bridge
+    quit
+
+ok!
+
+удаляю временный ip 92.168.88.100/24 на iru-l
+    sudo ip addr del 192.168.88.100/24 dev enp1s0d1
+проверка на новом адресе Microtic
+    ssh admin@10.10.10.10 (admin/admin) < OK
+
+добавил WinBox для управления Microtic на iru-l
+вошел через VNC (iru-l) > WinBox 10.10.10.10 admin/admin
+
+
+
+on iru-l
+    
+
+
+    ffmpeg \
+     -f v4l2 -pixel_format yuyv422 \
+     -video_size 1920x1080 -framerate 25 \
+     -i /dev/video0 \
+     -vf "format=uyvy422" -vcodec rawvideo \
+     -f rtp rtp://239.10.10.20:50004?pkt_size=1400
+
+on iru-u
+    ffplay -protocol_whitelist file,udp,rtp -i /tmp/st2110.sdp
+
+    траффик недостаточный, изображение присутствует
+    долго ковырялся с Microtic, он упорно шлет траффик по меди!     
+
+on iru-l
+    ffmpeg \
+     -f v4l2 -pixel_format yuyv422 \
+     -video_size 1920x1080 -framerate 25 \
+     -i /dev/video0 \
+     -vf "format=uyvy422" -vcodec rawvideo \
+     -f rtp "rtp://239.10.10.20:50004?pkt_size=1400&localaddr=10.10.10.120"
+
+    ffmpeg \
+    -f v4l2 -pixel_format yuyv422 \
+    -video_size 1920x1080 -framerate 25 \
+    -i /dev/video0 \
+    -vf "format=uyvy422,fieldorder=tff" \
+    -c:v rawvideo \
+    -f rtp "rtp://239.10.10.20:50004?pkt_size=1400&localaddr=10.10.10.120"
+
+on iru-u
+    ffplay -protocol_whitelist file,udp,rtp -i /tmp/st2110.sdp
+
+    траффик пошел около 950mbs изображение развалилось
+
+
+через gstreamer
+on iru-u
+    gst-launch-1.0 udpsrc port=50004 \
+    caps="application/x-rtp, \
+    media=(string)video, \
+    clock-rate=(int)90000, \
+    encoding-name=(string)RAW, \
+    payload=(int)96, \
+    sampling=(string)YCbCr-4:2:2, \
+    depth=(string)8, \
+    width=(string)1920, \
+    height=(string)1080" \
+    ! rtpvrawdepay \
+    ! videoconvert \
+    ! ximagesink \
+    sync=false
+
+    вывод терминала (второго)
+        Setting pipeline to PAUSED ...
+        Pipeline is live and does not need PREROLL ...
+        Pipeline is PREROLLED ...
+        Setting pipeline to PLAYING ...
+        New clock: GstSystemClock
+
+    траффик правильный, через VNC посмотреть на экран невозможно
+    GStreamer не ругается на структуру данных — он корректно принял поток, 
+    выровнял сетевые пакеты по границам строк несжатого кадра и начал их обрабатывать. 
+    Окно gst-launch-1.0 открылось на заднем плане (мы видим его рамку в левом верхнем углу за терминалом), 
+    но само изображение внутри него осталось прозрачно-белым из-за 
+    ограничения VNC-сервера на захват аппаратных оверлеев ximagesink
+
+
+маскa портов (3 входа, 1 выход)
+echo "III---------------O-----------------------------------------------" | sudo tee /sys/class/forward/fd2110-*/io_config
+
+check
+ls -la /dev/video*
+
+
+
+скрипт поиска stream_address
+    for dev in /dev/video[0-3]; \
+    do echo "Проверяем $dev..."; \ 
+    sudo v4l2-ctl -d $dev --list-ctrls 2>/dev/null \
+    | grep -q "stream_address" && echo " СУПЕР! IP-контролы найдены на $dev" \
+    || echo " Нет, это физический SDI порт"; \ 
+    done
+
+        Проверяем /dev/video0...
+        Нет, это физический SDI порт
+        Проверяем /dev/video1...
+        Нет, это физический SDI порт
+        Проверяем /dev/video2...
+        СУПЕР! IP-контролы найдены на /dev/video2
+        Проверяем /dev/video3...
+        СУПЕР! IP-контролы найдены на /dev/video3
+
+
+
+отправляем тестовую картинку colorbars
+    on iru-l
+    sudo gst-launch-1.0 videotestsrc pattern=smpte ! v4l2sink device=/dev/video3 sync=false
+    on iru-u
+    gst-launch-1.0 v4l2src device=/dev/video2 ! videoconvert ! ximagesink sync=false
+        Setting pipeline to PAUSED ...
+        Pipeline is live and does not need PREROLL ...
+        Pipeline is PREROLLED ...
+        Setting pipeline to PLAYING ...
+        New clock: GstSystemClock
+        WARNING: from element /GstPipeline:pipeline0/GstV4l2Src:v4l2src0: Signal lost
+        Additional debug info:
+        ../sys/v4l2/gstv4l2src.c(693): gst_v4l2src_query_preferred_size (): /GstPipeline:pipeline0/GstV4l2Src:v4l2src0:
+        No input source was detected - video frames invalid
+        Redistribute latency...
+        ^Chandling interrupt.
+        Interrupt: Stopping pipeline ...
+        Execution ended after 0:04:06.597216476
+        Setting pipeline to NULL ...
+        Freeing pipeline ...
+
+    прекрасный BARS
+    правильный траффик 1.3XX mBs на правильных портах 8>TX 9>RX
+
