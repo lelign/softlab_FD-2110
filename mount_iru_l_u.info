@@ -1,0 +1,5 @@
+1   mount /home/iru-l to iru-l
+        sshfs iru-l@192.168.2.120:/home/iru-l iru-l
+
+2   mount /home/iru-u to iru-u
+        sshfs iru-u@192.168.2.50:/home/iru-u iru-u

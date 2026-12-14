@@ -1,0 +1,14 @@
+
+# convert 00007.MXF to output_stream.jxs
+ffmpeg -i ~/Videos/00007.MXF \
+  -an -c:v libsvtjpegxs -pix_fmt yuv422p10le -b:v 150M \
+  -f rawvideo output_stream.jxs
+
+# stream jpeg-xs
+ffmpeg -re -i \
+ output_stream.jxs -c:v copy -f rawvideo udp://127.0.0.1:5004?pkt_size=1316
+
+# stream jpeg-xs loop
+ffmpeg -re -i \
+ -stream_loop -1 \
+ output_stream.jxs -c:v copy -f rawvideo udp://127.0.0.1:5004?pkt_size=1316
