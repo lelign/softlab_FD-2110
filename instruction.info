@@ -162,3 +162,57 @@ ls -la /dev/video*
     прекрасный BARS
     правильный траффик 1.3XX mBs на правильных портах 8>TX 9>RX
 
+
+
+
+loss
+ffmpeg -f v4l2 \
+-pixel_format yuyv422 \
+-video_size 1920x1080 \
+-framerate 25 \
+-i /dev/video0 \
+-vf "format=uyvy422" \
+-vcodec rawvideo \
+-f rtp rtp://239.10.10.20:50004?pkt_size=1400
+
+SDP:
+v=0
+o=- 0 0 IN IP4 127.0.0.1
+s=No Name
+c=IN IP4 239.10.10.20/5
+t=0 0
+a=tool:libavformat 63.21.102
+m=video 50004 RTP/AVP 96
+b=AS:829440
+a=framerate:25
+a=rtpmap:96 raw/90000
+a=fmtp:96 sampling=YCbCr-4:2:2; width=1920; height=1080; depth=8
+
+
+ffmpeg -f v4l2 -pixel_format yuyv422 -video_size 1920x1080 -framerate 25 -i /dev/video0 \
+  -vf "format=uyvy422,fieldorder=tff" -c:v rawvideo -f rtp "rtp://239.10.10.20:50004?pkt_size=1400&localaddr=10.10.10.120"
+
+ffmpeg \
+     -f v4l2 -pixel_format yuyv422 \
+     -video_size 1920x1080 -framerate 25 \
+     -i /dev/video0 \
+     -vf "format=uyvy422" -vcodec rawvideo \
+     -f rtp rtp://239.10.10.20:50004?pkt_size=1400
+
+
+
+# вот это ок?
+    iru-l
+        gst-launch-1.0 v4l2src device=/dev/video0 ! v4l2sink device=/dev/video3
+    iru-u
+        gst-launch-1.0 v4l2src device=/dev/video2 ! videoconvert ! ximagesink sync=false
+
+    траффик 1,39 Gbs квадратик шустро бегает
+
+
+    ffmpeg -f v4l2 \
+    -pixel_format yuyv422 \
+    -video_size 1920x1080 \
+    -framerate 25      -i /dev/video0      -vf "format=uyvy422" -vcodec rawvideo -f rtp "rtp://239.10.10.20:50004?pkt_size=1400&localaddr=10.10.10.120"
+
+

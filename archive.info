@@ -1,0 +1,23 @@
+Create arch on iru-U
+sudo tar -czvf /tmp/softlab_ptp_config.tar.gz \
+  /usr/local/bin/softlab-ptp-fix.sh \
+  /usr/local/bin/softlab-phc2sys.sh \
+  /etc/systemd/system/softlab-ptp-fix.service* \
+  /etc/systemd/system/softlab-phc2sys.service*
+
+cp to iru-l
+scp /tmp/softlab_ptp_config.tar.gz iru-l@iru-l:/tmp/
+
+on iru-l untar and Start
+# Распаковываем файлы точно по своим местам
+sudo tar -xzvf /tmp/softlab_ptp_config.tar.gz -C /
+
+# Перезагружаем конфигурацию systemd, чтобы он увидел новые юниты
+sudo systemctl daemon-reload
+
+# Перезапускаем службы для проверки автоматики на IRU-L
+sudo systemctl restart softlab-ptp-fix
+sudo systemctl restart softlab-phc2sys
+
+
+восстановил на машине iru-L

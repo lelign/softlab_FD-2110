@@ -1,0 +1,10 @@
+v=0
+o=- 0 0 IN IP4 127.0.0.1
+s=No Name
+c=IN IP4 239.10.10.20/5
+t=0 0
+a=tool:libavformat 60.16.100
+m=video 50004 RTP/AVP 96
+b=AS:829440
+a=rtpmap:96 raw/90000
+a=fmtp:96 sampling=YCbCr-4:2:2; width=1920; height=1080; depth=8

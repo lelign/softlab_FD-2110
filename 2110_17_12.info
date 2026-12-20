@@ -1,0 +1,55 @@
+после всех настроек микротик
+[admin@CRS317] /interface/bridge/mdb>  /interface bridge export
+# 2026-12-17 18:45:19 by RouterOS 7.24.8
+# software id = 3YUQ-U8BU
+#
+# model = CRS317-1G-16S+
+# serial number = 955C090569A9
+/interface bridge
+add admin-mac=B8:69:F4:25:D9:AD auto-mac=no comment=defconf igmp-snooping=yes multicast-querier=yes name=bridge \
+    vlan-filtering=yes
+add igmp-snooping=yes multicast-querier=yes name=bridge-media vlan-filtering=yes
+/interface bridge mdb
+add bridge=bridge group=224.0.1.129 interface=sfp-sfpplus2,sfp-sfpplus8,sfp-sfpplus9 vid=100
+add bridge=bridge group=239.10.10.20 interface=sfp-sfpplus8 vid=100
+/interface bridge port
+add bridge=bridge comment=defconf disabled=yes interface=ether1
+add bridge=bridge comment=defconf interface=sfp-sfpplus1
+add bridge=bridge comment=defconf interface=sfp-sfpplus2 pvid=100
+add bridge=bridge comment=defconf interface=sfp-sfpplus3
+add bridge=bridge comment=defconf interface=sfp-sfpplus4
+add bridge=bridge comment=defconf interface=sfp-sfpplus5
+add bridge=bridge comment=defconf interface=sfp-sfpplus6
+add bridge=bridge comment=defconf interface=sfp-sfpplus7
+add bridge=bridge comment=defconf interface=sfp-sfpplus8 pvid=100
+add bridge=bridge comment=defconf interface=sfp-sfpplus9 pvid=100
+add bridge=bridge comment=defconf interface=sfp-sfpplus10
+add bridge=bridge comment=defconf interface=sfp-sfpplus11
+add bridge=bridge comment=defconf interface=sfp-sfpplus12
+add bridge=bridge comment=defconf interface=sfp-sfpplus13
+add bridge=bridge comment=defconf interface=sfp-sfpplus14
+add bridge=bridge comment=defconf interface=sfp-sfpplus15 pvid=200
+add bridge=bridge comment=defconf interface=sfp-sfpplus16
+/interface bridge vlan
+add bridge=bridge tagged=bridge,sfp-sfpplus16 untagged=sfp-sfpplus2,sfp-sfpplus8,sfp-sfpplus9 vlan-ids=100
+add bridge=bridge tagged=sfp-sfpplus16 untagged=sfp-sfpplus15 vlan-ids=200
+add bridge=bridge-media tagged=bridge,sfp-sfpplus16 untagged=sfp-sfpplus2,sfp-sfpplus8,sfp-sfpplus9 vlan-ids=100
+
+удаляем лишний бридж
+[admin@CRS317] /interface/bridge/mdb> /interface bridge vlan remove [find bridge=bridge-media]
+failure: can not remove dynamic (/interface/bridge/vlan/remove *0 = *0)
+
+[admin@CRS317] /interface/bridge/mdb> /interface bridge remove [find name=bridge-media]
+[admin@CRS317] /interface/bridge/mdb> /interface bridge vlan remove [find bridge=bridge-media]
+
+[admin@CRS317] /interface/bridge/mdb> /interface bridge vlan remove [find dynamic=no bridge!=bridge]
+
+[admin@CRS317] /interface/bridge/mdb> /interface bridge vlan export
+# 2026-12-17 18:56:11 by RouterOS 7.24.8
+# software id = 3YUQ-U8BU
+#
+# model = CRS317-1G-16S+
+# serial number = 955C090569A9
+/interface bridge vlan
+add bridge=bridge tagged=bridge,sfp-sfpplus16 untagged=sfp-sfpplus2,sfp-sfpplus8,sfp-sfpplus9 vlan-ids=100
+add bridge=bridge tagged=sfp-sfpplus16 untagged=sfp-sfpplus15 vlan-ids=200

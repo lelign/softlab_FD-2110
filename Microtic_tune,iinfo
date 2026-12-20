@@ -1,0 +1,13 @@
+Убедитесь, что на MikroTik в свойствах Bridge, куда входят порты хостов и Грандмастера, включен IGMP Snooping:
+    /interface bridge set [find where name=bridge] igmp-snooping=yes
+    Это заставит MikroTik направлять тяжелый видеосигнал строго туда, откуда пришел запрос IGMP Join.
+
+sfp-sfpplus9 < iru-l
+sfp-sfpplus8 < iru-u
+
+
+IGMP Snooping одной командой в консоли MikroTik
+    /interface bridge set [find where name=bridge] igmp-snooping=yes
+
+cHANGE IP (ADD)
+/ip address add address=10.10.10.10/24 interface=bridge

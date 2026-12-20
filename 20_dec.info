@@ -1,0 +1,167 @@
+отправляем через ffmpeg,  принимаем через gstreamer
+
+
+предварительные установки
+    sudo sysctl -w net.core.rmem_max=134217728
+    sudo sysctl -w net.core.rmem_default=134217728
+    sudo sysctl -w net.core.netdev_max_backlog=250000
+
+    check:
+        iru-u@IRU-U:~$ sudo sysctl net.core.rmem_max net.core.rmem_default net.core.netdev_max_backlog
+            net.core.rmem_max = 134217728
+            net.core.rmem_default = 134217728
+            net.core.netdev_max_backlog = 250000
+
+
+    iru-u@IRU-U:~$ sudo ip route add 239.10.10.0/24 dev enp1s0d1
+    check:
+        iru-l@iru-l:~$ ip route
+            default via 192.168.2.1 dev eno1 proto static metric 100 
+            10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.120 
+            192.168.2.0/24 dev eno1 proto kernel scope link src 192.168.2.120 metric 100 
+        iru-u@IRU-U:~$ ip route
+            default via 192.168.2.1 dev enp3s0 proto static 
+            10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.50 
+            192.168.2.0/24 dev enp3s0 proto kernel scope link src 192.168.2.50 
+            239.10.10.0/24 dev enp1s0d1 scope link 
+
+
+    Итоговая рабочая конфигурация для приёмника на будущее, если потребуется для автозогрузки с правильной конфигурацией:
+
+    Системные параметры ядра (/etc/sysctl.d/99-st2110.conf):ini
+    net.core.rmem_max = 134217728
+    net.core.rmem_default = 134217728
+    net.core.netdev_max_backlog = 250000
+    net.ipv4.conf.all.rp_filter = 0
+    net.ipv4.conf.enp1s0d1.rp_filter = 0
+
+запуск и прием консольными утилитами без автоматизацци (без скрипта play_sdp.sh)
+    source:
+        ffmpeg -hide_banner \
+            -re -f lavfi \
+            -i testsrc=size=1920x1080:rate=25 \
+            -vf "format=uyvy422" \
+            -vcodec rawvideo \
+            -f rtp "rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120"
+
+        output:
+            Input #0, lavfi, from 'testsrc=size=1920x1080:rate=25':
+            Duration: N/A, start: 0.000000, bitrate: N/A
+            Stream #0:0: Video: wrapped_avframe, rgb24, 1920x1080 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
+            Stream mapping:
+            Stream #0:0 -> #0:0 (wrapped_avframe (native) -> rawvideo (native))
+            Press [q] to stop, [?] for help
+            Output #0, rtp, to 'rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120&bitrate=850000000':
+            Metadata:
+                encoder         : Lavf60.16.100
+            Stream #0:0: Video: rawvideo (UYVY / 0x59565955), uyvy422(tv, progressive), 1920x1080 [SAR 1:1 DAR 16:9], q=2-31, 829440 kb/s, 25 fps, 90k tbn
+                Metadata:
+                encoder         : Lavc60.31.102 rawvideo
+            SDP:
+            v=0
+            o=- 0 0 IN IP4 127.0.0.1
+            s=No Name
+            c=IN IP4 239.10.10.20/5
+            t=0 0
+            a=tool:libavformat 60.16.100
+            m=video 50004 RTP/AVP 96
+            b=AS:829440
+            a=rtpmap:96 raw/90000
+            a=fmtp:96 sampling=YCbCr-4:2:2; width=1920; height=1080; depth=8
+
+            [out#0/rtp @ 0x5db0aa604f80] video:704700kB audio:0kB subtitle:0kB other streams:0kB global headers:0kB muxing overhead: 1.847953%
+            frame=  174 fps= 27 q=-0.0 Lsize=  717723kB time=00:00:06.92 bitrate=849650.7kbits/s speed=1.07x
+
+    reseiver:
+        DISPLAY=:0 XAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.NGXI03 \
+        gst-launch-1.0 udpsrc address=239.10.10.20 port=50004 multicast-iface=enp1s0d1 \
+        buffer-size=67108864   \
+        caps="\
+                application/x-rtp, \
+                media=(string)video, \
+                clock-rate=(int)90000, \
+                encoding-name=(string)RAW, \
+                sampling=(string)YCbCr-4:2:2, \
+                depth=(string)8, width=(string)1920, height=(string)1080, payload=(int)96   \
+            " \
+        ! rtpvrawdepay ! queue ! videoconvert ! xvimagesink sync=true
+
+        output:
+            Setting pipeline to PAUSED ...
+            Pipeline is live and does not need PREROLL ...
+            Pipeline is PREROLLED ...
+            Setting pipeline to PLAYING ...
+            New clock: GstSystemClock
+            Redistribute latency...
+            0:00:22.9 / 99:99:99.
+
+    выход из ыоспроизведения (CTRL C) не закрывает процесс, убить вручную
+        pgrep -u iru-u -l | grep gst-launch-1.0
+        21923 gst-launch-1.0
+        kill 21923
+
+    в результате наблюдаю через 500 энкодер прекрасную динамическую тестовую картинку 
+    CPU ~ 25% bitrate 0.84GBs
+
+прием посредством файла play_sdp.sh    
+chmod +x play_sdp.sh
+запуск:
+    ./play_sdp.sh new.sdp
+
+запуск с 1920x1080/50i
+    ffmpeg -hide_banner     \
+    -re -f lavfi     \
+    -i testsrc=size=1920x1080:rate=50     \
+    -vf "tinterlace=4,setfield=tff,format=uyvy422"     \
+    -vcodec rawvideo     \
+    -flags +ilme+ildct     \
+    -f rtp "rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120&bitrate=1400000000"
+
+    прием с interlace 1080/50/i
+        ./play_sdp.sh interlace_50_i.sdp
+
+запуск с 3840x2160/25
+    ffmpeg -hide_banner \
+        -re -f lavfi \
+        -i testsrc=size=3840x2160:rate=25 \
+        -vf "format=uyvy422" \
+        -vcodec rawvideo \
+        -f rtp "rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120"
+
+    output
+        frame= 9179 fps= 25 q=-0.0 Lsize=151335573kB time=00:06:07.12 bitrate=3376936.7kbits/s speed=   1x 
+        более 3GBs
+
+    прием   
+        ./play_sdp.sh 3840_2160.sdp
+
+запуск с 3840x2160/50 (стандарт 4K UHD (Ultra HD))
+    ffmpeg -hide_banner \
+        -re -f lavfi \
+        -i testsrc=size=3840x2160:rate=25 \
+        -vf "format=uyvy422" \
+        -vcodec rawvideo \
+        -f rtp "rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120"
+
+    output
+        frame=69184 fps= 32 q=-0.0 Lsize=1140645808kB time=00:23:03.66 bitrate=6753227.3kbits/s speed=0.64x 
+        более 6.7GBs скорость 0,64!!!
+
+    прием
+        ./play_sdp.sh 3840_2160_v1.sdp
+
+проверка состояния приема
+    watch -d -n 1 "netstat -su | grep -i -E 'receive|error|drop'"
+        Every 1.0s: netstat -su | grep -i -E 'receive|error|drop'                 IRU-U: Sun Dec 20 15:12:26 2026
+
+            1017401989 packets received                 < количество пакетов все время увеличивается
+            70 packets to unknown port received
+            14498738 packet receive errors              < количество ощибок не изменяется
+            14498738 receive buffer errors              < количество ощибок не изменяется
+            0 send buffer errors
+
+оценка количесва ошибок
+    iru-u@IRU-U:~$ nstat -z > /dev/null && sleep 10 && nstat | grep -E "UdpInDatagrams|UdpRcvbufErrors"
+        UdpInDatagrams                  4519924            0.0
+        UdpRcvbufErrors                 21794              0.0
+    
