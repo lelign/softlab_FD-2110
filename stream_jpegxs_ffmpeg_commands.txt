@@ -12,3 +12,8 @@ ffmpeg -re -i \
 ffmpeg -re -i \
  -stream_loop -1 \
  output_stream.jxs -c:v copy -f rawvideo udp://127.0.0.1:5004?pkt_size=1316
+
+
+
+# наличие входного сигнала
+  v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=1 --stream-to=/tmp/test_capture_11.raw
