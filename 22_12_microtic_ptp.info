@@ -1,0 +1,300 @@
+backup file /home/ignat/Downloads/22_dec_microtic_backup.backup
+
+status on start:
+    [admin@CRS317] > /system ptp export
+    # 2026-12-22 13:48:00 by RouterOS 7.24.8
+    # software id = 3YUQ-U8BU
+    #
+    # model = CRS317-1G-16S+
+    # serial number = 955C090569A9
+    /system ptp
+    add name=smpte-ptp priority1=240 priority2=240 profile=smpte-2059
+    /system ptp port
+    add interface=sfp-sfpplus2 ptp=smpte-ptp
+    add interface=sfp-sfpplus8 ptp=smpte-ptp
+    add interface=sfp-sfpplus9 ptp=smpte-ptp
+    [admin@CRS317] > /system ptp monitor 0
+        name: smpte-ptp              
+        clock-id: B8:69:F4:FF:FE:25:D9:9E
+        priority1: 240                    
+        priority2: 240                    
+        i-am-gm: yes                                                < Microtic считает себя мастером         
+        freq-drift: 0 ppb
+  
+tune from here
+    Установите domain=127 на экземпляре PTP в CRS317
+    Приведите домен коммутатора в соответствие с PSGP-2059:
+
+    [admin@CRS317] > /system ptp set [find name=smpte-ptp] domain=127 priority1=240 priority2=240
+
+check
+    [admin@CRS317] > /system ptp export
+    # 2026-12-22 13:57:14 by RouterOS 7.24.8
+    # software id = 3YUQ-U8BU
+    #
+    # model = CRS317-1G-16S+
+    # serial number = 955C090569A9
+    /system ptp
+    add domain=127 name=smpte-ptp priority1=240 priority2=240 profile=smpte-2059        < !!!
+    /system ptp port
+    add interface=sfp-sfpplus2 ptp=smpte-ptp
+    add interface=sfp-sfpplus8 ptp=smpte-ptp
+    add interface=sfp-sfpplus9 ptp=smpte-ptp
+
+tune 2
+    Проверьте порт и VLAN (VID 100), куда подключён PSGP-2059
+    Посмотрите, на каком порту коммутатора виден MAC-адрес PTP-интерфейса PSGP-2059 
+    (10.10.10.100, MAC 8C:1F:64:40:D6:CC со второго скриншота):
+    [admin@CRS317] > /interface bridge host print where mac-address="8C:1F:64:40:D6:CC"
+        Flags: D - DYNAMIC; E - EXTERNAL
+        Columns: MAC-ADDRESS, VID, ON-INTERFACE, BRIDGE
+        #    MAC-ADDRESS        VID  ON-INTERFACE  BRIDGE
+        0 DE 8C:1F:64:40:D6:CC  100  sfp-sfpplus2  bridge
+
+solved
+    [admin@CRS317] > /tool sniffer quick interface=sfp-sfpplus2 ip-address=224.0.1.129
+        Columns: INTERFACE, TIME, NUM, DIR, SRC-MAC, DST-MAC, SRC-ADDRESS
+        INTERFACE     TIME   NUM  DIR  SRC-MAC            DST-MAC            SRC-ADDRESS     
+        sfp-sfpplus2  0.982   35  <-   8C:1F:64:40:D6:CC  01:00:5E:00:01:81  10.10.10.100:320
+        sfp-sfpplus2  1.038   36  ->   B8:69:F4:25:D9:9E  01:00:5E:00:01:81  192.168.99.1:320   < !!!! кто такой???
+        sfp-sfpplus2  1.039   37  <-   8C:1F:64:40:D6:CC  01:00:5E:00:01:81  10.10.10.100:320
+        sfp-sfpplus2  1.099   38  ->   B8:69:F4:25:D9:9E  01:00:5E:00:01:81  192.168.99.1:319
+
+    [admin@CRS317] > /system ptp port print detail
+        0  ptp=smpte-ptp interface=sfp-sfpplus2    
+        1  ptp=smpte-ptp interface=sfp-sfpplus8    
+        2  ptp=smpte-ptp interface=sfp-sfpplus9
+    [admin@CRS317] > /ip address print
+        Columns: ADDRESS, NETWORK, INTERFACE, VRF
+        # ADDRESS          NETWORK       INTERFACE  VRF 
+        ;;; defconf
+        0 192.168.2.42/24  192.168.2.0   vlan200    main
+        1 192.168.99.1/24  192.168.99.0  ether1     main            < !!!! кто такой???
+        2 10.10.10.1/24    10.10.10.0    vlan100    main
+
+    [admin@CRS317] > /ip address disable [find address="192.168.99.1/24"]
+    [admin@CRS317] > /ip address print                                   
+        Flags: X - DISABLED
+        Columns: ADDRESS, NETWORK, INTERFACE, VRF
+        #   ADDRESS          NETWORK       INTERFACE  VRF 
+        ;;; defconf
+        0   192.168.2.42/24  192.168.2.0   vlan200    main
+        1 X 192.168.99.1/24  192.168.99.0  ether1     main          < disabled
+        2   10.10.10.1/24    10.10.10.0    vlan100    main
+
+    [admin@CRS317] > /ip firewall filter print                      < firewall не мешает
+
+
+    [admin@CRS317] > /interface bridge print
+        Flags: R - RUNNING
+        0 R ;;; defconf
+        name="bridge" mtu=auto actual-mtu=1500 l2mtu=1584 arp=enabled arp-timeout=auto
+        mac-address=B8:69:F4:25:D9:AD protocol-mode=rstp fast-forward=yes igmp-snooping=yes
+        multicast-router=temporary-query multicast-querier=yes querier-uses-bridge-address=yes
+        startup-query-count=2 last-member-query-count=2 last-member-interval=1s
+        membership-interval=4m20s querier-interval=4m15s query-interval=2m5s
+        query-response-interval=10s startup-query-interval=31s250ms igmp-version=2 mld-version=1
+        auto-mac=no admin-mac=B8:69:F4:25:D9:AD ageing-time=5m priority=0x8000 max-message-age=20s
+        forward-delay=15s transmit-hold-count=6 vlan-filtering=yes ether-type=0x8100 pvid=1
+        frame-types=admit-all ingress-filtering=yes dhcp-snooping=no dhcpv6-snooping=no ra-guard=no
+        port-cost-mode=long mvrp=no max-learned-entries=auto mlag-peer-port=none mlag-priority=128
+        mlag-heartbeat=5s
+
+    [admin@CRS317] > /interface bridge vlan print
+        Flags: D - DYNAMIC
+        Columns: BRIDGE, VLAN-IDS, CURRENT-TAGGED, CURRENT-UNTAGGED
+        #   BRIDGE  VLAN-IDS  CURRENT-TAGGED  CURRENT-UNTAGGED
+        0   bridge       100  bridge          sfp-sfpplus2    
+                                            sfp-sfpplus8    
+                                            sfp-sfpplus9    
+        1   bridge       200                  sfp-sfpplus15   
+        ;;; added by pvid
+        2 D bridge         1                  bridge          
+        ;;; added by vlan on bridge
+        3 D bridge       200  bridge  
+
+
+
+    изменение конфигурации
+        [admin@CRS317] > interface bridge set bridge pvid=100
+        [admin@CRS317] > /interface bridge vlan set [find vlan-ids=100] tagged="" untagged=bridge,sfp-sfpplus2,sfp-sfpplus8,sfp-sfpplus9
+        [admin@CRS317] > /ip address remove [find address="10.10.10.1/24"]
+        [admin@CRS317] > /interface vlan remove [find name="vlan100"]
+        [admin@CRS317] > /ip address add address=10.10.10.1/24 interface=bridge
+        
+        [admin@CRS317] > /system ptp disable 0
+        [admin@CRS317] > /system ptp enable 0
+
+        [admin@CRS317] > /system ptp monitor 0
+                name: smpte-ptp              
+                clock-id: B8:69:F4:FF:FE:25:D9:9E
+                priority1: 240                    
+                priority2: 240                    
+                i-am-gm: no                                                   < Microtic больше не мастер!!! 
+                gm-clock-id: 8C:1F:64:FF:FE:40:D6:CC                          < MAC от PSGP-2059
+                gm-priority1: 127                    
+                gm-priority2: 127                    
+                master-clock-id: 8C:1F:64:FF:FE:40:D6:CC                      < MAC от PSGP-2059
+                slave-port: sfp-sfpplus2                                      < интерфейс PSGP-2059 на Microtic
+                freq-drift: 0 ppb                  
+                offset: 0 ns                   
+                slave-port-delay: 0 ns    
+
+explanation:
+    Причина проблемы заключалась в том, что аппаратный PTP-движок коммутатора MikroTik CRS317 не видел 
+    ваш внешний генератор PSGP-2059 (10.10.10.100) из-за несовпадения PTP-домена и особенностей работы 
+    с VLAN-интерфейсами, поэтому объявлял Grandmaster-ом сам себя.
+    Итоговая рабочая схема и причины такого решения состоят из трёх пунктов:
+
+    1. Приведение PTP-домена к единому стандарту (domain=127)
+
+    • Ваш генератор PSGP-2059 работал в стандартном вещательном домене SMPTE ST 2059-2 — Domain 127, 
+        а на MikroTik по умолчанию стоял Domain 0.
+    • Устройства из разных доменов полностью игнорируют друг друга. Установка domain=127 и понижение 
+        приоритета коммутатора (priority1=240, priority2=240) позволили генератору PSGP-2059 (priority1=127) 
+        гарантированно побеждать в выборах главного генератора (BMCA).
+
+    2. Перенос IP-адреса медиасети (10.10.10.1/24) с виртуального vlan100 на сам bridge
+
+    • Это был ключевой момент: в RouterOS 7 аппаратный модуль /system ptp привязывается к 
+        физическим портам (sfp-sfpplus2, 8, 9), но не умеет брать IP-адрес с виртуальных VLAN-сабинтерфейсов (vlan100).
+    • Вместо 10.10.10.1 коммутатор брал первый попавшийся адрес из списка (192.168.99.1, а затем 192.168.2.42 
+        из сети управления) и рассылал PTP-пакеты из чужой подсети, не видя генератор 10.10.10.100.
+    • Назначение pvid=100 на сам bridge и перенос на него адреса 10.10.10.1/24 решило сразу две задачи:
+        1. Аппаратный PTP-движок увидел подсеть 10.10.10.0/24 напрямую на bridge и синхронизировался с PSGP-2059 
+            (slave-port: sfp-sfpplus2).
+        2. Сам VLAN 100 при этом остался полностью изолированным от сети управления VLAN 200 (192.168.2.42), 
+            так как физические порты sfp-sfpplus2, 8, 9 остались в VID 100.
+
+    3. Результат: сквозная цепочка синхронизации
+
+    Теперь вся сеть работает в режиме Boundary Clock с единым эталонным источником времени:
+    • PSGP-2059 (GNSS Lock) → раздаёт эталон в VID 100 (Domain 127).
+    • MikroTik CRS317 → принимает эталон по порту sfp-sfpplus2 (i-am-gm: no) и аппаратно компенсирует 
+        задержки коммутации, раздавая точное время на серверы через sfp-sfpplus8 и sfp-sfpplus9.
+    • Серверы iru-l и IRU-U (ptp4l) → синхронизируют платы FD-2110 с точностью до 5–15 наносекунд 
+        (при допуске вещательного стандарта SMPTE ST 2059-2 до 1000 наносекунд).
+        
+
+problem:
+    примерно через два часа Microtic опять посчитал себя мастером
+    [admin@CRS317] > /system ptp monitor 0
+                /system ptp monitor 0
+                    name: smpte-ptp              
+                clock-id: B8:69:F4:FF:FE:25:D9:9E
+            priority1: 240                    
+            priority2: 240                    
+                i-am-gm: yes                    
+            freq-drift: 0 ppb
+
+    проверка траффика через snuphing
+    [admin@CRS317] > /tool sniffer quick interface=sfp-sfpplus2 ip-address=224.0.1.129
+        Columns: INTERFACE, TIME, NUM, DIR, SRC-MAC, DST-MAC, SRC-ADDRESS
+        INTERFACE     TIME   NUM  DIR  SRC-MAC            DST-MAC            SRC-ADDRESS     
+        sfp-sfpplus2  0.961   37  <-   8C:1F:64:40:D6:CC  01:00:5E:00:01:81  10.10.10.100:320
+        sfp-sfpplus2  1.055   38  ->   B8:69:F4:25:D9:9E  01:00:5E:00:01:81  10.10.10.1:319  
+        sfp-sfpplus2  1.055   39  ->   B8:69:F4:25:D9:9E  01:00:5E:00:01:81  10.10.10.1:320  
+        sfp-sfpplus2  1.086   40  <-   8C:1F:64:40:D6:CC  01:00:5E:00:01:81  10.10.10.100:319
+        ходит в обе стороны
+
+    решение:
+        /interface bridge port set [find interface~"sfp-sfpplus(2|8|9)"] multicast-router=permanent edge=yes
+
+        [admin@CRS317] > /system ptp disable 0
+        [admin@CRS317] > /system ptp enable 0    
+        [admin@CRS317] > /system ptp monitor 0                                            
+                    name: smpte-ptp              
+                    clock-id: B8:69:F4:FF:FE:25:D9:9E
+                    priority1: 240                    
+                    priority2: 240                    
+                    i-am-gm: no                     
+                gm-clock-id: 8C:1F:64:FF:FE:40:D6:CC
+                gm-priority1: 127                    
+                gm-priority2: 127                    
+            master-clock-id: 8C:1F:64:FF:FE:40:D6:CC
+                    slave-port: sfp-sfpplus2           
+                    freq-drift: 0 ppb                  
+                        offset: 0 ns                   
+            slave-port-delay: 0 ns
+
+    прична:
+        Отлично — причина того разрыва через 2–3 часа теперь полностью ясна и устранена.
+        Вот что произошло и почему теперь всё зафиксировано постоянно:
+        1. Почему произошёл сбой через 2–3 часа в прошлый раз:
+            Тогда у вас ещё не был включён multicast-router=permanent на портах sfp-sfpplus2, 8 и 9. 
+            При включённом igmp-snooping=yes динамическая запись для мультикаста PTP (224.0.1.129) через некоторое 
+            время устарела/сбросилась в чипе коммутатора, чип перестал передавать 
+            входящие пакеты 10.10.10.100 -> 224.0.1.129 в PTP-процесс CRS317, и коммутатор решил, 
+            что мастер пропал (i-am-gm: yes).
+        2. Почему сейчас всё вернулось на место и больше не отвалится:
+            • Вы включили multicast-router=permanent edge=yes на sfp-sfpplus2, sfp-sfpplus8 и sfp-sfpplus9 
+            — теперь чип коммутатора держит группу 224.0.1.129 в VID 100 постоянно без таймаутов IGMP.
+            • После перезапуска PTP (/system ptp disable 0; /system ptp enable 0) он сразу подхватил входящий 
+            поток от 10.10.10.100, снова стал slave (i-am-gm: no, gm-clock-id: 8C:1F:64:FF:FE:40:D6:CC), 
+            а PSGP-2059 снова начал получать от коммутатора ответы Delay_Req / Delay_Resp.
+        (Рекомендую также выполнить /system backup save name=ptp_st2110_ok на MikroTik, 
+        чтобы сохранить эту рабочую конфигурацию).
+
+    опять то-же самое:
+         [admin@CRS317] > /system ptp monitor 0
+                    /system ptp monitor 0
+                        name: smpte-ptp              
+                    clock-id: B8:69:F4:FF:FE:25:D9:9E
+                priority1: 240                    
+                priority2: 240                    
+                    i-am-gm: yes                    
+                freq-drift: 0 ppb
+
+     удаляем нафиг
+        [admin@CRS317] > /system ptp remove 0  
+        [admin@CRS317] > /system ptp monitor 0
+            no such item (4)
+        [admin@CRS317] > /system ptp port remove [find]
+
+    поскольку ptp monitor 0 больше нету, проверка на хостах
+        iru-u@IRU-U:~$ sudo pmc -u -d 127 -s /var/run/forward/ptp-210016 'GET PARENT_DATA_SET'
+        sending: GET PARENT_DATA_SET
+            ee0b0d.fffe.91666e-0 seq 0 RESPONSE MANAGEMENT PARENT_DATA_SET 
+                parentPortIdentity                    8c1f64.fffe.40d6cc-1
+                parentStats                           0
+                observedParentOffsetScaledLogVariance 0xffff
+                observedParentClockPhaseChangeRate    0x7fffffff
+                grandmasterPriority1                  127
+                gm.ClockClass                         6
+                gm.ClockAccuracy                      0xfe
+                gm.OffsetScaledLogVariance            0xffff
+                grandmasterPriority2                  127
+                grandmasterIdentity                   8c1f64.fffe.40d6cc            < MAC от PSGP-2059 !!!
+
+        iru-l@iru-l:~$ sudo pmc -u -d 127 -s /var/run/forward/ptp-210018 'GET PARENT_DATA_SET'
+        sending: GET PARENT_DATA_SET
+            ee0b0d.fffe.91e2ae-0 seq 0 RESPONSE MANAGEMENT PARENT_DATA_SET          < Идентификатор самой платы FD-2110 (ee0b0d.fffe.91e2ae — EUI-64 из MAC-адреса её сетевого интерфейса, -0 — номер управляющего порта UDS).
+                                seq 0 RESPONSE MANAGEMENT ...: Порядковый номер управляющего запроса (0) и подтверждение успешного ответа от локального демона ptp4l
+                parentPortIdentity                    8c1f64.fffe.40d6cc-1  < Идентификатор и номер порта (-1) непосредственного источника (Parent), от которого плата получает PTP-пакеты. Поскольку MikroTik работает прозрачно, плата видит порт 1 самого генератора PSGP-2059 напрямую.
+                parentStats                           0
+                observedParentOffsetScaledLogVariance 0xffff                        < Измеренная дисперсия смещения родительских часов (0xffff = не вычисляется / не поддерживается, так как parentStats = 0).
+                observedParentClockPhaseChangeRate    0x7fffffff                    < Измеренная скорость изменения фазы родительских часов (0x7fffffff = максимальное/неизвестное значение при выключенном parentStats).
+                grandmasterPriority1                  127                           < Первый приоритет Grandmaster в алгоритме выбора (BMCA). Чем меньше число (от 0 до 255), тем выше приоритет. Значение 127 задано на PSGP-2059
+                gm.ClockClass                         6                             < Класс точности часов Grandmaster. Значение 6 — высший эталонный класс в PTP, означающий, что генератор жёстко засинхронизирован от первичного эталона времени (спутниковой системы GNSS / GPS / ГЛОНАСС).
+                gm.ClockAccuracy                      0xfe                          < Заявленная точность генератора (0xfe = Unknown / не указана в заголовке Announce; для вещательных генераторов часто оставляется 0xfe или 0x20–0x21 для 25–100 нс).
+                gm.OffsetScaledLogVariance            0xffff                        < Внутренняя оценка стабильности осциллятора Grandmaster (0xffff = не указана).
+                grandmasterPriority2                  127                           < Второй (резервный) приоритет Grandmaster, используемый в BMCA, если у двух генераторов совпали Priority1, ClockClass и ClockAccuracy
+                grandmasterIdentity                   8c1f64.fffe.40d6cc            < MAC (8C:1F:64:40:D6:CC) от PSGP-2059 !!! Уникальный 64-битный идентификатор (EUI-64) главного генератора сети, сформированный из MAC-адреса PSGP-2059 (8C:1F:64:40:D6:CC)
+
+
+        iru-l@iru-l:~$ sudo pmc -u -d 127 -s /var/run/forward/ptp-210018 'GET TIME_STATUS_NP'
+        sending: GET TIME_STATUS_NP
+            ee0b0d.fffe.91e2ae-0 seq 0 RESPONSE MANAGEMENT TIME_STATUS_NP           < Идентификатор самой платы FD-2110 (ee0b0d.fffe.91e2ae — EUI-64 из MAC-адреса её сетевого интерфейса, -0 — номер управляющего порта UDS).
+                master_offset              25
+                ingress_time               1797948359915871193
+                cumulativeScaledRateOffset +0.000000000
+                scaledLastGmPhaseChange    0
+                gmTimeBaseIndicator        0
+                lastGmPhaseChange          0x0000'0000000000000000.0000
+                gmPresent                  true                                     < OK
+                gmIdentity                 8c1f64.fffe.40d6cc                       < MAC от PSGP-2059 !!!
+        
+
+Microtic config saved as ptp_st2110_ok.backup        
+
+

@@ -318,7 +318,7 @@ oтправляем capture /dev/video0 > stream via /dev/video3
 трансляция с dune 1080i50
     iru-l
         iru-l@iru-l:~$ v4l2-ctl -d /dev/video3 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
-        BT timings set
+                        BT timings set
         iru-l@iru-l:~$ v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
                         BT timings set
         iru-l@iru-l:~$ gst-launch-1.0 -v v4l2src device=/dev/video0 !   \
@@ -356,6 +356,16 @@ oтправляем capture /dev/video0 > stream via /dev/video3
             239.10.10.21 \
             50006 \
             97
+
+        оставить запущенным при потере ssh
+            sudo nohup ./forward-playback-fd2110 \
+            /dev/forward/fd2110-210018 \
+            2 \
+            239.10.10.20 \
+            50004 \
+            239.10.10.21 \
+            50006 \
+            97 > /dev/null 2>&1 &
 
         stream_idx = 2 — это порядковый номер IP-выхода (считая с 0) внутри блока IP-выходов платы FD-2110.
         В драйвере SoftLab FD-2110 строка io_config длиной 64 символа (индексы от 0 до 63) жёстко разделена на секции по типам каналов:
@@ -478,3 +488,7 @@ oтправляем capture /dev/video0 > stream via /dev/video3
     check
     groups | grep video
         iru-u adm cdrom sudo audio dip video plugdev users lpadmin
+
+
+точное описание всех 64 каналов платы
+    ls /sys/class/forward/fd2110-210018/
