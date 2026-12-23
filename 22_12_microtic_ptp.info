@@ -295,6 +295,58 @@ problem:
                 gmIdentity                 8c1f64.fffe.40d6cc                       < MAC от PSGP-2059 !!!
         
 
-Microtic config saved as ptp_st2110_ok.backup        
+Microtic config saved as ptp_st2110_ok.backup    
+
+
+продолжение темы
+Микротик перестал быть мастером, но и трансляция вся слетела
+
+    проверка посредством команды 
+        cat /sys/class/forward/fd2110-210016/video2/stats/hw_noseq_count
+        счетчик рос довольно быстро
+
+
+    что обеспечило результат
+
+    1. Изоляция 1G-порта Grandmaster (sfp-sfpplus2) на MikroTik CRS317: 
+        Отключение multicast-router=permanent и flow-control на 1G-порту sfp-sfpplus2 + удаление 
+        bridge из VLAN 100 прекратило заливку 1.5 Гбит/с видеопотока в 1-гигабитный порт и CPU коммутатора, 
+        полностью убрав потери RTP-пакетов (hw_noseq_count = 0).
+    2. Плавная синхронизация PTP (E2E + -S 1.0): 
+        Обновление
+        /usr/local/bin/softlab-ptp-fix.sh
+        и        
+        /usr/local/bin/softlab-phc2sys.sh
+        на обеих платах зафиксировало расхождение часов в пределах ~20 нс 
+        без скачков частоты и периода кадров (40.000 мс).
+    3. Быстрый транспорт кадров по PCIe (pcie_memcpy / AVX2 VMOVNTDQA): 
+        Утилиты sdi-to-2110 и 2110-to-sdi_v6 перекладывают полные кадры 1920x1080i50 (4147200 bytes) 
+            за ~1.5 мс без пропусков буферов драйвера FD2110.
+       разные версии утилит с исходниками в папках my_bin_v*
+       примеры сборки  my_bin_v_how_to_build.info
+
+
+
+    команды на Микротик:
+        [admin@CRS317] > /interface bridge port set [find interface=sfp-sfpplus2] multicast-router=disabled
+        [admin@CRS317] > /interface ethernet set sfp-sfpplus2 rx-flow-control=off tx-flow-control=off
+        [admin@CRS317] > /interface bridge mdb remove [find]
+        [admin@CRS317] > /interface bridge set bridge igmp-snooping=yes
+
+    дополнительно
+        1. Когда мы ранее убрали bridge из VLAN 100, в VLAN 100 не осталось активного IGMP Querier 
+            (так как bridge в этом VLAN больше не участвует, а IRU-U отправляет IGMP Report только один 
+            раз при старте 2110-to-sdi).
+        2. Через 4 минуты 20 секунд динамическая запись в /interface bridge mdb протухла, и по 
+            стандарту L2-коммутатор начал флудить (заливать) мультикаст-трафик 239.10.10.20 на все 
+            порты VLAN 100 (sfp-sfpplus8 И sfp-sfpplus2!), снова уперев 1G-порт sfp-sfpplus2 в полку (880.2 Mbps)!
+
+
+        [admin@CRS317] > /interface bridge port set [find interface=sfp-sfpplus2] unknown-multicast-flood=no multicast-router=disabled
+        [admin@CRS317] > /interface bridge port set [find interface=sfp-sfpplus8] multicast-router=permanent
+        [admin@CRS317] > /interface bridge port set [find interface=sfp-sfpplus9] multicast-router=permanent
+
+    актуальная версия backup для Microtic 23_dec_fin_v1.backup    
+
 
 

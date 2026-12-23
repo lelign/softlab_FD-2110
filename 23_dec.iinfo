@@ -1,0 +1,15 @@
+Вот полный разбор архитектуры SDK SoftLab (1.7.28), который сразу решает задачу:
+1. playback-fd2110.cpp делает две вещи в одном файле:
+	• Настраивает IP-поток ST 2110 на выходном стриме stream + 16 
+     (т.е. stream = 2 → IO19 / /dev/video3) через fd2110.setupTxVideoStream(video, videoAddr, videoPort, 10001, 0).
+	• Сама же генерирует тестовые полосы (colorbar / white) и пишет их в /dev/video3 — 
+    поэтому при попытке открыть /dev/video3 вторым процессом (passthrough-simple) он падал.
+2. capture-fd2110.cpp настраивает IP-поток ST 2110 на входном стриме (stream = 2 → IO3 / /dev/video2) 
+ через fd2110.setupRxVideoStream(...) и fd2110.joinMulticast(...), а затем просто вычитывает кадры из /dev/video2.
+3. passthrough-simple.cpp — это готовый цикл копирования кадров in -> out 
+ (VIDIOC_DQBUF из входа -> memcpy -> VIDIOC_QBUF на выход), 
+ причём в setupFormat там стоит V4L2_FIELD_ALTERNATE (по полям, 2 073 600 байт), 
+ тогда как fd2110 ожидает V4L2_FIELD_INTERLACED (полный кадр, 4 147 200 байт)!
+
+
+ 

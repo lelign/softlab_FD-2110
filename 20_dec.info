@@ -1,29 +1,35 @@
-отправляем через ffmpeg,  принимаем через gstreamer
-
 
 предварительные установки
     sudo sysctl -w net.core.rmem_max=134217728
     sudo sysctl -w net.core.rmem_default=134217728
     sudo sysctl -w net.core.netdev_max_backlog=250000
 
+    добавил как /etc/sysctl.d/99-st2110.conf
+
     check:
-        iru-u@IRU-U:~$ sudo sysctl net.core.rmem_max net.core.rmem_default net.core.netdev_max_backlog
+        iru-u
+            sudo sysctl net.core.rmem_max net.core.rmem_default net.core.netdev_max_backlog
             net.core.rmem_max = 134217728
             net.core.rmem_default = 134217728
             net.core.netdev_max_backlog = 250000
 
 
-    iru-u@IRU-U:~$ sudo ip route add 239.10.10.0/24 dev enp1s0d1
+    iru-u
+        sudo ip route add 239.10.10.0/24 dev enp1s0d1
     check:
-        iru-l@iru-l:~$ ip route
-            default via 192.168.2.1 dev eno1 proto static metric 100 
-            10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.120 
-            192.168.2.0/24 dev eno1 proto kernel scope link src 192.168.2.120 metric 100 
-        iru-u@IRU-U:~$ ip route
-            default via 192.168.2.1 dev enp3s0 proto static 
-            10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.50 
-            192.168.2.0/24 dev enp3s0 proto kernel scope link src 192.168.2.50 
-            239.10.10.0/24 dev enp1s0d1 scope link 
+        iru-l
+            ip route
+                default via 192.168.2.1 dev eno1 proto static metric 100 
+                10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.120 
+                192.168.2.0/24 dev eno1 proto kernel scope link src 192.168.2.120 metric 100 
+        iru-u
+            ip route
+                default via 192.168.2.1 dev enp3s0 proto static 
+                10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.50 
+                192.168.2.0/24 dev enp3s0 proto kernel scope link src 192.168.2.50 
+                239.10.10.0/24 dev enp1s0d1 scope link 
+
+                добавил как /etc/sysctl.d/99-st2110.conf
 
 
     Итоговая рабочая конфигурация для приёмника на будущее, если потребуется для автозогрузки с правильной конфигурацией:
@@ -32,9 +38,342 @@
     net.core.rmem_max = 134217728
     net.core.rmem_default = 134217728
     net.core.netdev_max_backlog = 250000
-    net.ipv4.conf.all.rp_filter = 0
     net.ipv4.conf.enp1s0d1.rp_filter = 0
 
+    Применить без перезагрузки: sudo sysctl --system
+
+конфигурация входов / выходов
+    get
+        cat /sys/class/forward/fd2110-*/io_config
+    set
+        echo III---------------O-----------------------------------------------\
+         | sudo tee /sys/class/forward/fd2110-*/io_config
+
+статистика входов / выходов
+    iru-l
+        ./i_o_status.sh
+        ./i_o_status_gen_sdp.sh     < с генерацией video3_out.sdp
+
+проверка состояния трафика
+    watch -d -n 1 "netstat -su | grep -i -E 'receive|error|drop'"
+        Every 1.0s: netstat -su | grep -i -E 'receive|error|drop'                 IRU-U: Sun Dec 20 15:12:26 2026
+
+            1017401989 packets received                 < количество пакетов все время увеличивается
+            70 packets to unknown port received
+            14498738 packet receive errors              < количество ощибок не изменяется
+            14498738 receive buffer errors              < количество ощибок не изменяется
+            0 send buffer errors
+
+    echo 1 | sudo tee /sys/class/forward/fd2110-210016/video2/stats/reset
+    sleep 5
+    cat /sys/class/forward/fd2110-210016/video2/stats/hw_noseq_count
+        счетыик не должен расти 
+
+    sudo dmesg | grep -iE "210018|drop|rep|err|ptp" | tail -n 30
+    sudo dmesg -w
+
+оценка количесва ошибок
+    iru-u@IRU-U:~$ nstat -z > /dev/null && sleep 10 && nstat | grep -E "UdpInDatagrams|UdpRcvbufErrors"
+        UdpInDatagrams                  4519924            0.0
+        UdpRcvbufErrors                 21794              0.0
+   
+установка  / проверка timings
+    get
+        v4l2-ctl -d /dev/video3 --get-dv-timings
+            DV timings:
+                Active width: 1920
+                Active height: 1080
+                Total width: 2640
+                Total height: 1125
+                Frame format: progressive
+                Polarities: +vsync +hsync
+                Pixelclock: 74250000 Hz (25.00 frames per second)
+                Horizontal frontporch: 0
+                Horizontal sync: 720
+                Horizontal backporch: 0
+                Vertical frontporch: 4
+                Vertical sync: 41
+                Vertical backporch: 0
+                Standards: SDI
+                Flags: CE-video
+
+        v4l2-ctl -d /dev/video3 --list-dv-timings
+                ... too match timings (30)
+    
+    set
+        v4l2-ctl -d /dev/video3 --set-dv-bt-timings index=8 < 1920x1080x25      size of frame 4147200
+                                                    index=13 < 1920x1080x50p    size of frame 4147200
+                                                    index=0 < 1920x1080x50i     size of frame 2073600
+  
+проверка ptp
+    iru-l / iru-u
+        sudo pmc -u -d 127 -s /var/run/forward/ptp-2100** 'GET TIME_STATUS_NP'
+            # Если плата синхронизировалась к мастеру, должна появиться примерно такая информация
+            sending: GET TIME_STATUS_NP
+                ee0b0d.fffe.91e2ae-0 seq 0 RESPONSE MANAGEMENT TIME_STATUS_NP 
+                    master_offset              0
+                    ingress_time               0
+                    cumulativeScaledRateOffset +0.000000000
+                    scaledLastGmPhaseChange    0
+                    gmTimeBaseIndicator        0
+                    lastGmPhaseChange          0x0000'0000000000000000.0000
+                    gmPresent                  false
+                    gmIdentity                 ee0b0d.fffe.91e2ae
+                                            8c1f64.fffe.40d6cc < must be MAC Grandmaster!!!
+
+    проверка состояния запущенных скриптов синхронизации:
+        sudo journalctl -u softlab-ptp-fix -f < синхронизация платы FD-2100
+        sudo journalctl -u softlab-phc2sys -f < синхронизация OS UBUNTU
+
+проверка сигнала на BNC входе
+    iru-l
+        sudo v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=10 --stream-to=/tmp/test_capture_10.raw
+            New timings found
+            <<<<<<<<<<
+        ls -la /tmp/test_capture_10.raw
+            ...41472000 ... /tmp/test_capture_10.raw < размер соответсвует 10 кадрам 1920*1080*2*10=41 472 000
+
+        спросить о формате входного сигнала у драйвера платы FD-2110
+            v4l2-ctl -d /dev/video0 --query-dv-timings | grep -E "Active|Frame format|Pixelclock"
+                Active width: 1920
+                Active height: 1080
+                Frame format: interlaced
+                Pixelclock: 74250000 Hz (50.00 fields per second)
+
+добавить пользователя iru-l в группу video (чтобы не делать chmod после каждой перезагрузки)
+    sudo usermod -aG video iru-l
+    newgrp video
+
+    check
+    groups | grep video
+        iru-u adm cdrom sudo audio dip video plugdev users lpadmin
+
+точное описание всех 64 каналов платы
+    ls /sys/class/forward/fd2110-210018/
+
+проверка после reboot iru-l
+    iru-l@iru-l:~$ cd Forward_exe
+    iru-l@iru-l:~/Forward_exe$ ./forward-enumerate
+        Board FD2110 210018 (/dev/forward/fd2110-210018): 
+            IO1: In  /dev/video1  hw:1,0
+            IO2: In    hw:1,1
+    iru-l@iru-l:~/Forward_exe$ ls /dev | grep video*
+        video0
+        video1
+    iru-l@iru-l:~/Forward_exe$ sudo sysctl net.core.rmem_max net.core.rmem_default net.core.netdev_max_backlog
+        [sudo] password for iru-l: 
+        net.core.rmem_max = 4194304
+        net.core.rmem_default = 212992
+        net.core.netdev_max_backlog = 1000
+    iru-l@iru-l:~/Forward_exe$ ip route
+        default via 192.168.2.1 dev eno1 proto static metric 100 
+        10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.120 
+        192.168.2.0/24 dev eno1 proto kernel scope link src 192.168.2.120 metric 100 
+    iru-l@iru-l:~/Forward_exe$ ffmpeg -hide_banner \
+            -re -f lavfi \
+            -i testsrc=size=3840x2160:rate=25 \
+            -vf "format=uyvy422" \
+            -vcodec rawvideo \
+            -f rtp "rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120"
+        output:    
+            Input #0, lavfi, from 'testsrc=size=3840x2160:rate=25':
+            Duration: N/A, start: 0.000000, bitrate: N/A
+            Stream #0:0: Video: wrapped_avframe, rgb24, 3840x2160 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
+            Stream mapping:
+            Stream #0:0 -> #0:0 (wrapped_avframe (native) -> rawvideo (native))
+            Press [q] to stop, [?] for help
+            Output #0, rtp, to 'rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120':
+            Metadata:
+                encoder         : Lavf60.16.100
+            Stream #0:0: Video: rawvideo (UYVY / 0x59565955), uyvy422(tv, progressive), 3840x2160 [SAR 1:1 DAR 16:9], q=2-31, 3317760 kb/s, 25 fps, 90k tbn
+                Metadata:
+                encoder         : Lavc60.31.102 rawvideo
+            SDP:
+            v=0
+            o=- 0 0 IN IP4 127.0.0.1
+            s=No Name
+            c=IN IP4 239.10.10.20/5
+            t=0 0
+            a=tool:libavformat 60.16.100
+            m=video 50004 RTP/AVP 96
+            b=AS:3317760
+            a=rtpmap:96 raw/90000
+            a=fmtp:96 sampling=YCbCr-4:2:2; width=3840; height=2160; depth=8
+
+            [out#0/rtp @ 0x5df7045c9f80] video:32675400kB audio:0kB subtitle:0kB other streams:0kB global headers:0kB muxing overhead: 1.772426%
+            frame= 2017 fps= 25 q=-0.0 Lsize=33254547kB time=00:01:20.64 bitrate=3378239.7kbits/s speed=1.01x    
+    ок, работает
+
+тест внутренний отправка тестового сигнала внутри iru-u через gstreamer                    на выход HD-SDI (dev/video0)
+    iru-u
+        echo OOI---------------O----------------------------------------------- | \
+        sudo tee /sys/class/forward/fd2110-*/io_config
+            [sudo] password for iru-u: 
+            OOI---------------O-----------------------------------------------
+
+    iru-u 
+        v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=8 < set to 1920x1080x25
+
+    check
+    iru-u 
+        cat /sys/class/forward/fd2110-*/io_config
+            OOI---------------O-----------------------------------------------
+        ./i_o_status.sh | grep -A 5 "Проверка /dev/video*"
+        Проверка /dev/video0...
+        Тип:   физический SDI порт
+            Device Caps      : 0x04202000
+                Video Output Multiplanar            < output
+                Streaming
+                Extended Pix Format
+        --
+        Проверка /dev/video1...
+        Тип:   физический SDI порт
+            Device Caps      : 0x04202000
+                Video Output Multiplanar            < output
+                Streaming
+                Extended Pix Format
+
+    stream:
+        gst-launch-1.0 videotestsrc is-live=true pattern=smpte ! \
+        video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 ! \
+        v4l2sink device=/dev/video0
+
+    все перепроверено после reboot
+
+тест внутренний отправка тестового сигнала внутри iru-u через ./forward-playback-vbi-audio на выход HD-SDI (dev/video0)
+    (тестовый BARS каждую секунду белое поле 10bit)
+
+    iru-u
+        echo OOI---------------O----------------------------------------------- | \
+            sudo tee /sys/class/forward/fd2110-*/io_config
+        cat /sys/class/forward/fd2110-*/io_config
+            OOI---------------O-----------------------------------------------
+        v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=0
+
+        ./forward-playback-vbi-audio /dev/video0 /dev/vbi0 hw:1,0
+
+        мигающее белым полем BARS и звуковые щелчки каждую секунду
+
+тест трансляция с использованием на iru-l ./forward-playback-fd2110 на iru-u gstreamer 
+    (тестовый BARS каждую секунду белое поле 10bit)
+                                 
+
+    iru-l
+        ./forward-playback-fd2110 --help
+            Usage: ./forward-playback-fd2110 board stream_idx video_addr video_port audio_addr audio_port audio_pt
+
+        
+        sudo ./forward-playback-fd2110 \
+            /dev/forward/fd2110-210018 \
+            2 \
+            239.10.10.20 \
+            50004 \
+            239.10.10.21 \
+            50006 \
+            97
+
+        оставить запущенным при потере ssh
+            sudo nohup ./forward-playback-fd2110 \
+            /dev/forward/fd2110-210018 \
+            2 \
+            239.10.10.20 \
+            50004 \
+            239.10.10.21 \
+            50006 \
+            97 > /dev/null 2>&1 &
+
+        stream_idx = 2 — это порядковый номер IP-выхода (считая с 0) внутри блока IP-выходов платы FD-2110.
+        В драйвере SoftLab FD-2110 строка io_config длиной 64 символа (индексы от 0 до 63) жёстко разделена на секции по типам каналов:
+        • Индексы 0..1 (2 канала): Физические BNC-разъёмы (SDI/ASI) — IO1, IO2
+        • Индексы 2..17 (16 каналов): IP-входы (ST 2110 RX) — IO3 .. IO18
+        • Индексы 18..33 (16 каналов): IP-выходы (ST 2110 TX) — IO19 .. IO34
+        • Индексы 34..63 (30 каналов): Вспомогательные/резервные каналы (ANC/VBI/Audio)
+        Когда утилита forward-playback-fd2110 принимает аргумент stream_idx, она обращается именно 
+        к секции IP-выходов, которая начинается с глобального индекса 18 (IO19):
+        • stream_idx = 0 → глобальный индекс 18 + 0 = 18 (IO19, у вас это был первый IP-выход)
+        • stream_idx = 1 → глобальный индекс 18 + 1 = 19 (IO20)
+        • stream_idx = 2 → глобальный индекс 18 + 2 = 20 (IO21, поэтому в логе вывелось audio device: 
+        hw:1,20, а в строке io_config буква O появилась через две позиции после IO19).    
+        
+
+        cat /sys/class/forward/fd2110-210018/io_config
+        III---------------O-O---------------------------------------------
+                          18
+        III---------------O-O---------------------------------------------
+                            20                          
+        ./forward-enumerate
+            Board FD2110 210018 (/dev/forward/fd2110-210018): 
+                IO1: In  /dev/video0 /dev/vbi0 hw:1,0
+                IO2: In  /dev/video1 /dev/vbi1 hw:1,1
+                IO3: In  /dev/video2 /dev/vbi2 hw:1,2
+                IO19: Out /dev/video3 /dev/vbi3 hw:1,18
+                IO21: Out /dev/video4 /dev/vbi4 hw:1,20
+
+    iru-u
+        v4l2-ctl -d /dev/video2 -c stream_bits_per_component=1  # (10-битный приём на /dev/video2 т.к. 
+                                                                    forward-playback-fd2110 отправляет 10bit )
+
+        check   
+            v4l2-ctl -d /dev/video2 -C stream_bits_per_component
+                stream_bits_per_component: 1 (10-bit)
+            v4l2-ctl -d /dev/video4 -C stream_bits_per_component
+
+        gst-launch-1.0 v4l2src device=/dev/video2 ! \
+        video/x-raw,format=UYVY ! \
+        queue max-size-buffers=4 ! \
+        v4l2sink device=/dev/video0 sync=true
+
+
+        на экране правильный BARS мигает в белое поле каждую секунду
+        Мигание таблицы цветных полос (BARS) в белое поле каждую секунду — это штатная работа тестового генератора 
+        внутри утилиты forward-playback-fd2110!
+        В исходном коде примера forward-playback-fd2110 из SDK SoftLab-NSK заложена специальная индикация 
+        синхронизации (белая вспышка раз в 25/50 кадров — ровно 1 раз в секунду на границе секунды PTP), 
+        чтобы инженер мог визуально и по осциллографу контролировать привязку кадра к секундному импульсу 
+        (1PPS / PTP) и проверять синхронность аудио-щелчка с видеовспышкой.
+
+        добавляю проверку звука
+
+            маршрут для аудио-мультикаста на интерфейс enp1s0d1
+                iru-u@IRU-U:~$ ip route (было)
+                    default via 192.168.2.1 dev enp3s0 proto static 
+                    10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.50 
+                    192.168.2.0/24 dev enp3s0 proto kernel scope link src 192.168.2.50 
+                    239.10.10.0/24 dev enp1s0d1 scope link 
+                    239.10.10.20 dev enp1s0d1 scope link 
+                iru-u@IRU-U:~$ sudo ip route replace 239.10.10.21/32 dev enp1s0d1
+                [sudo] password for iru-u: 
+                iru-u@IRU-U:~$ ip route (стало)
+                    default via 192.168.2.1 dev enp3s0 proto static 
+                    10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.50 
+                    192.168.2.0/24 dev enp3s0 proto kernel scope link src 192.168.2.50 
+                    239.10.10.0/24 dev enp1s0d1 scope link 
+                    239.10.10.20 dev enp1s0d1 scope link 
+                    239.10.10.21 dev enp1s0d1 scope link 
+
+            Эмбедировать принятый звук ST 2110-30 прямо в физический HD-SDI выход /dev/video0 платы FD-2110
+                ~/Forward_exe/forward-enumerate
+                    Board FD2110 210016 (/dev/forward/fd2110-210016): 
+                        IO1: Out /dev/video0 /dev/vbi0 hw:1,0 << Для IO1: Out /dev/video0 ALSA-устройство будет hw:1,0
+                        IO2: Out /dev/video1 /dev/vbi1 hw:1,1
+                        IO3: In  /dev/video2 /dev/vbi2 hw:1,2
+                        IO19: Out /dev/video3 /dev/vbi3 hw:1,18
+
+                запуск в отдельном терминале
+                    gst-launch-1.0 udpsrc address=239.10.10.21 port=50006 \
+                        multicast-iface=enp1s0d1 buffer-size=16777216 \
+                        caps="application/x-rtp, \
+                        media=(string)audio, clock-rate=(int)48000, \
+                        encoding-name=(string)L24, channels=(int)2, payload=(int)97" ! \
+                        rtpL24depay ! audioconvert ! \
+                        audio/x-raw,format=S32LE,rate=48000,channels=2 ! \
+                        alsasink device=hw:1,0 sync=false
+
+                звук есть раз в секунду 
+
+
+    echo OOI---------------O----------------------------------------------- |         sudo tee /sys/class/forward/fd2110-*/io_config   ^C
+    
 запуск и прием консольными утилитами без автоматизацци (без скрипта play_sdp.sh)
     source:
         ffmpeg -hide_banner \
@@ -108,6 +447,47 @@ chmod +x play_sdp.sh
 запуск:
     ./play_sdp.sh new.sdp
 
+отправляем через gstreamer,  принимаем через gstreamer
+    1920x1080/25
+        gst-launch-1.0 -v videotestsrc is-live=true pattern=smpte \
+        ! video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 \
+        ! rtpvrawpay mtu=1212 pt=96 \
+        ! udpsink host=239.10.10.20 \
+        port=50004 \
+        multicast-iface=enp1s0d1 \
+        bind-address=10.10.10.120 \
+        sync=true \
+        auto-multicast=true
+
+    3840x21060/50
+        gst-launch-1.0 -v videotestsrc is-live=true pattern=smpte \
+        ! video/x-raw,format=UYVY,width=3840,height=2160,framerate=50/1 \
+        ! rtpvrawpay mtu=1212 pt=96 \
+        ! udpsink host=239.10.10.20 \
+        port=50004 \
+        multicast-iface=enp1s0d1 \
+        bind-address=10.10.10.120 \
+        sync=true \
+        auto-multicast=true
+
+        ./play_sdp.sh 3840_2160_v1.sdp
+
+отправляем capture /dev/video0 > stream via gstreamer
+    gst-launch-1.0 -v v4l2src device=/dev/video0 ! \
+        video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 ! \
+        queue max-size-buffers=4 ! \
+        rtpvrawpay mtu=1212 pt=96 ! \
+        udpsink host=239.10.10.20 port=50004 multicast-iface=enp1s0d1 sync=true auto-multicast=true
+
+    ./play_sdp.sh 1920x1080x25.sdp
+
+oтправляем capture /dev/video0 > stream via /dev/video3
+    gst-launch-1.0 v4l2src device=/dev/video0 !   \
+    video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 !   \
+    queue max-size-buffers=4 !   v4l2sink device=/dev/video3
+
+    ./play_sdp.sh 1920x1080x25.sdp
+   
 запуск с 1920x1080/50i
     ffmpeg -hide_banner     \
     -re -f lavfi     \
@@ -150,189 +530,24 @@ chmod +x play_sdp.sh
     прием
         ./play_sdp.sh 3840_2160_v1.sdp
 
-проверка состояния приема
-    watch -d -n 1 "netstat -su | grep -i -E 'receive|error|drop'"
-        Every 1.0s: netstat -su | grep -i -E 'receive|error|drop'                 IRU-U: Sun Dec 20 15:12:26 2026
-
-            1017401989 packets received                 < количество пакетов все время увеличивается
-            70 packets to unknown port received
-            14498738 packet receive errors              < количество ощибок не изменяется
-            14498738 receive buffer errors              < количество ощибок не изменяется
-            0 send buffer errors
-
-оценка количесва ошибок
-    iru-u@IRU-U:~$ nstat -z > /dev/null && sleep 10 && nstat | grep -E "UdpInDatagrams|UdpRcvbufErrors"
-        UdpInDatagrams                  4519924            0.0
-        UdpRcvbufErrors                 21794              0.0
-    
-отправляем через gstreamer,  принимаем через gstreamer
-    1920x1080/25
-        gst-launch-1.0 -v videotestsrc is-live=true pattern=smpte \
-        ! video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 \
-        ! rtpvrawpay mtu=1212 pt=96 \
-        ! udpsink host=239.10.10.20 \
-        port=50004 \
-        multicast-iface=enp1s0d1 \
-        bind-address=10.10.10.120 \
-        sync=true \
-        auto-multicast=true
-
-    3840x21060/50
-        gst-launch-1.0 -v videotestsrc is-live=true pattern=smpte \
-        ! video/x-raw,format=UYVY,width=3840,height=2160,framerate=50/1 \
-        ! rtpvrawpay mtu=1212 pt=96 \
-        ! udpsink host=239.10.10.20 \
-        port=50004 \
-        multicast-iface=enp1s0d1 \
-        bind-address=10.10.10.120 \
-        sync=true \
-        auto-multicast=true
-
-        ./play_sdp.sh 3840_2160_v1.sdp
-
-проверка после reboot iru-l
-    iru-l@iru-l:~$ cd Forward_exe
-    iru-l@iru-l:~/Forward_exe$ ./forward-enumerate
-        Board FD2110 210018 (/dev/forward/fd2110-210018): 
-            IO1: In  /dev/video1  hw:1,0
-            IO2: In    hw:1,1
-    iru-l@iru-l:~/Forward_exe$ ls /dev | grep video*
-        video0
-        video1
-    iru-l@iru-l:~/Forward_exe$ sudo sysctl net.core.rmem_max net.core.rmem_default net.core.netdev_max_backlog
-        [sudo] password for iru-l: 
-        net.core.rmem_max = 4194304
-        net.core.rmem_default = 212992
-        net.core.netdev_max_backlog = 1000
-    iru-l@iru-l:~/Forward_exe$ ip route
-        default via 192.168.2.1 dev eno1 proto static metric 100 
-        10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.120 
-        192.168.2.0/24 dev eno1 proto kernel scope link src 192.168.2.120 metric 100 
-    iru-l@iru-l:~/Forward_exe$ ffmpeg -hide_banner \
-            -re -f lavfi \
-            -i testsrc=size=3840x2160:rate=25 \
-            -vf "format=uyvy422" \
-            -vcodec rawvideo \
-            -f rtp "rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120"
-        output:    
-            Input #0, lavfi, from 'testsrc=size=3840x2160:rate=25':
-            Duration: N/A, start: 0.000000, bitrate: N/A
-            Stream #0:0: Video: wrapped_avframe, rgb24, 3840x2160 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 25 tbn
-            Stream mapping:
-            Stream #0:0 -> #0:0 (wrapped_avframe (native) -> rawvideo (native))
-            Press [q] to stop, [?] for help
-            Output #0, rtp, to 'rtp://239.10.10.20:50004?pkt_size=1200&localaddr=10.10.10.120':
-            Metadata:
-                encoder         : Lavf60.16.100
-            Stream #0:0: Video: rawvideo (UYVY / 0x59565955), uyvy422(tv, progressive), 3840x2160 [SAR 1:1 DAR 16:9], q=2-31, 3317760 kb/s, 25 fps, 90k tbn
-                Metadata:
-                encoder         : Lavc60.31.102 rawvideo
-            SDP:
-            v=0
-            o=- 0 0 IN IP4 127.0.0.1
-            s=No Name
-            c=IN IP4 239.10.10.20/5
-            t=0 0
-            a=tool:libavformat 60.16.100
-            m=video 50004 RTP/AVP 96
-            b=AS:3317760
-            a=rtpmap:96 raw/90000
-            a=fmtp:96 sampling=YCbCr-4:2:2; width=3840; height=2160; depth=8
-
-            [out#0/rtp @ 0x5df7045c9f80] video:32675400kB audio:0kB subtitle:0kB other streams:0kB global headers:0kB muxing overhead: 1.772426%
-            frame= 2017 fps= 25 q=-0.0 Lsize=33254547kB time=00:01:20.64 bitrate=3378239.7kbits/s speed=1.01x    
-    ок, работает
-
-проверка ptp
-    sudo pmc -u -d 127 -s /var/run/forward/ptp-2100** 'GET TIME_STATUS_NP'
-        # Если плата синхронизировалась к мастеру, должна появиться примерно такая информация
-        sending: GET TIME_STATUS_NP
-            ee0b0d.fffe.91e2ae-0 seq 0 RESPONSE MANAGEMENT TIME_STATUS_NP 
-                master_offset              0
-                ingress_time               0
-                cumulativeScaledRateOffset +0.000000000
-                scaledLastGmPhaseChange    0
-                gmTimeBaseIndicator        0
-                lastGmPhaseChange          0x0000'0000000000000000.0000
-                gmPresent                  false
-                gmIdentity                 ee0b0d.fffe.91e2ae
-
-    проверка состояния запущенных скриптов синхронизации:
-        sudo journalctl -u softlab-ptp-fix -f < синхронизация платы FD-2100
-        sudo journalctl -u softlab-phc2sys -f < синхронизация OS UBUNTU
-
-проверка сигнала на BNC входе
-    sudo v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=10 --stream-to=/tmp/test_capture_10.raw
-        New timings found
-        <<<<<<<<<<
-    ls -la /tmp/test_capture_10.raw
-        ...41472000 ... /tmp/test_capture_10.raw < размер соответсвует 10 кадрам 1920*1080*2*10=41 472 000
-
-отправляем capture /dev/video0 > stream via gstreamer
-    gst-launch-1.0 -v v4l2src device=/dev/video0 ! \
-        video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 ! \
-        queue max-size-buffers=4 ! \
-        rtpvrawpay mtu=1212 pt=96 ! \
-        udpsink host=239.10.10.20 port=50004 multicast-iface=enp1s0d1 sync=true auto-multicast=true
-
-    ./play_sdp.sh 1920x1080x25.sdp
-
-oтправляем capture /dev/video0 > stream via /dev/video3
-    gst-launch-1.0 v4l2src device=/dev/video0 !   \
-    video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 !   \
-    queue max-size-buffers=4 !   v4l2sink device=/dev/video3
-
-    ./play_sdp.sh 1920x1080x25.sdp
-
-внутренний тест: отправка тестового сигнала gstreamer на выход HD-SDI (dev/video0)
-    iru-u@IRU-U:~$ echo OOI---------------O----------------------------------------------- | \
-        sudo tee /sys/class/forward/fd2110-*/io_config
-        [sudo] password for iru-u: 
-        OOI---------------O-----------------------------------------------
-
-    iru-u@IRU-U:~$ v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=8 < set to 1920x1080x25
-
-    check
-    iru-u@IRU-U:~$ cat /sys/class/forward/fd2110-*/io_config
-        OOI---------------O-----------------------------------------------
-    iru-u@IRU-U:~$ ./i_o_status.sh | grep -A 5 "Проверка /dev/video*"
-        Проверка /dev/video0...
-        Тип:   физический SDI порт
-            Device Caps      : 0x04202000
-                Video Output Multiplanar            < output
-                Streaming
-                Extended Pix Format
-        --
-        Проверка /dev/video1...
-        Тип:   физический SDI порт
-            Device Caps      : 0x04202000
-                Video Output Multiplanar            < output
-                Streaming
-                Extended Pix Format
-
-    stream:
-        gst-launch-1.0 videotestsrc is-live=true pattern=smpte ! \
-        video/x-raw,format=UYVY,width=1920,height=1080,framerate=25/1 ! \
-        v4l2sink device=/dev/video0
-
-трансляция с dune 1080i50
+трансляция с dune 1080i50 через gstreamer
     iru-l
-        iru-l@iru-l:~$ v4l2-ctl -d /dev/video3 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
+        v4l2-ctl -d /dev/video3 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
                         BT timings set
-        iru-l@iru-l:~$ v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
+        v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
                         BT timings set
-        iru-l@iru-l:~$ gst-launch-1.0 -v v4l2src device=/dev/video0 !   \
+        gst-launch-1.0 -v v4l2src device=/dev/video0 !   \
                         video/x-raw,format=UYVY !   \
                         queue max-size-buffers=8 !   \
                         v4l2sink device=/dev/video3 \
                         sync=false # sync=true
 
     iru-u
-        iru-u@IRU-U:~$ v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
+        v4l2-ctl -d /dev/video0 --set-dv-bt-timings index=0 (Нативный 1080i50 на всём тракте)
             BT timings set
-        iru-u@IRU-U:~$ v4l2-ctl -d /dev/video2 -c stream_bits_per_component=0 (8bit)
+        v4l2-ctl -d /dev/video2 -c stream_bits_per_component=0 (8bit)
 
-        iru-u@IRU-U:~$ gst-launch-1.0 -v v4l2src device=/dev/video2 ! \
+        gst-launch-1.0 -v v4l2src device=/dev/video2 ! \
                         video/x-raw,format=UYVY ! \
                         queue max-size-buffers=4 ! \
                         v4l2sink device=/dev/video0 sync=false  # sync=true
@@ -340,155 +555,15 @@ oтправляем capture /dev/video0 > stream via /dev/video3
     traffic check
         nstat -z > /dev/null && sleep 20 && nstat | grep -E "UdpInDatagrams|UdpRcvbufErrors"
             UdpInDatagrams                  392                0.0                          < no errors!!!
-        
-тест трансляция с использованием ./forward-playback-fd2110 (тестовый BARS каждую секунду белое поле 10bit)
-
+     
+трансляция с dune 1080i50 через собранные бинарники
     iru-l
-        ./forward-playback-fd2110 --help
-            Usage: ./forward-playback-fd2110 board stream_idx video_addr video_port audio_addr audio_port audio_pt
-
-        iru-l@iru-l:~/Forward_exe
-            sudo ./forward-playback-fd2110 \
-            /dev/forward/fd2110-210018 \
-            2 \
-            239.10.10.20 \
-            50004 \
-            239.10.10.21 \
-            50006 \
-            97
-
-        оставить запущенным при потере ssh
-            sudo nohup ./forward-playback-fd2110 \
-            /dev/forward/fd2110-210018 \
-            2 \
-            239.10.10.20 \
-            50004 \
-            239.10.10.21 \
-            50006 \
-            97 > /dev/null 2>&1 &
-
-        stream_idx = 2 — это порядковый номер IP-выхода (считая с 0) внутри блока IP-выходов платы FD-2110.
-        В драйвере SoftLab FD-2110 строка io_config длиной 64 символа (индексы от 0 до 63) жёстко разделена на секции по типам каналов:
-        • Индексы 0..1 (2 канала): Физические BNC-разъёмы (SDI/ASI) — IO1, IO2
-        • Индексы 2..17 (16 каналов): IP-входы (ST 2110 RX) — IO3 .. IO18
-        • Индексы 18..33 (16 каналов): IP-выходы (ST 2110 TX) — IO19 .. IO34
-        • Индексы 34..63 (30 каналов): Вспомогательные/резервные каналы (ANC/VBI/Audio)
-        Когда утилита forward-playback-fd2110 принимает аргумент stream_idx, она обращается именно 
-        к секции IP-выходов, которая начинается с глобального индекса 18 (IO19):
-        • stream_idx = 0 → глобальный индекс 18 + 0 = 18 (IO19, у вас это был первый IP-выход)
-        • stream_idx = 1 → глобальный индекс 18 + 1 = 19 (IO20)
-        • stream_idx = 2 → глобальный индекс 18 + 2 = 20 (IO21, поэтому в логе вывелось audio device: 
-        hw:1,20, а в строке io_config буква O появилась через две позиции после IO19).    
-        
-
-        cat /sys/class/forward/fd2110-210018/io_config
-        III---------------O-O---------------------------------------------
-                          18
-        III---------------O-O---------------------------------------------
-                            20                          
-        ./forward-enumerate
-            Board FD2110 210018 (/dev/forward/fd2110-210018): 
-                IO1: In  /dev/video0 /dev/vbi0 hw:1,0
-                IO2: In  /dev/video1 /dev/vbi1 hw:1,1
-                IO3: In  /dev/video2 /dev/vbi2 hw:1,2
-                IO19: Out /dev/video3 /dev/vbi3 hw:1,18
-                IO21: Out /dev/video4 /dev/vbi4 hw:1,20
-
-    iru-u
-        v4l2-ctl -d /dev/video2 -c stream_bits_per_component=1  # (10-битный приём на /dev/video2 т.к. 
-                                                                    forward-playback-fd2110 отправляет 10bit )
-
-        check   
-            v4l2-ctl -d /dev/video4 -C stream_bits_per_component
-
-        gst-launch-1.0 v4l2src device=/dev/video2 ! \
-        video/x-raw,format=UYVY ! \
-        queue max-size-buffers=4 ! \
-        v4l2sink device=/dev/video0 sync=true
-
-
-        на экране правильный BARS мигает в белое поле каждую секунду
-        Мигание таблицы цветных полос (BARS) в белое поле каждую секунду — это штатная работа тестового генератора 
-        внутри утилиты forward-playback-fd2110!
-        В исходном коде примера forward-playback-fd2110 из SDK SoftLab-NSK заложена специальная индикация 
-        синхронизации (белая вспышка раз в 25/50 кадров — ровно 1 раз в секунду на границе секунды PTP), 
-        чтобы инженер мог визуально и по осциллографу контролировать привязку кадра к секундному импульсу 
-        (1PPS / PTP) и проверять синхронность аудио-щелчка с видеовспышкой.
-
-        добавляю проверку звука
-
-            маршрут для аудио-мультикаста на интерфейс enp1s0d1
-                iru-u@IRU-U:~$ ip route (было)
-                    default via 192.168.2.1 dev enp3s0 proto static 
-                    10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.50 
-                    192.168.2.0/24 dev enp3s0 proto kernel scope link src 192.168.2.50 
-                    239.10.10.0/24 dev enp1s0d1 scope link 
-                    239.10.10.20 dev enp1s0d1 scope link 
-                iru-u@IRU-U:~$ sudo ip route replace 239.10.10.21/32 dev enp1s0d1
-                [sudo] password for iru-u: 
-                iru-u@IRU-U:~$ ip route (стало)
-                    default via 192.168.2.1 dev enp3s0 proto static 
-                    10.10.10.0/24 dev enp1s0d1 proto kernel scope link src 10.10.10.50 
-                    192.168.2.0/24 dev enp3s0 proto kernel scope link src 192.168.2.50 
-                    239.10.10.0/24 dev enp1s0d1 scope link 
-                    239.10.10.20 dev enp1s0d1 scope link 
-                    239.10.10.21 dev enp1s0d1 scope link 
-
-            Эмбедировать принятый звук ST 2110-30 прямо в физический HD-SDI выход /dev/video0 платы FD-2110
-                ~/Forward_exe/forward-enumerate
-                    Board FD2110 210016 (/dev/forward/fd2110-210016): 
-                        IO1: Out /dev/video0 /dev/vbi0 hw:1,0 << Для IO1: Out /dev/video0 ALSA-устройство будет hw:1,0
-                        IO2: Out /dev/video1 /dev/vbi1 hw:1,1
-                        IO3: In  /dev/video2 /dev/vbi2 hw:1,2
-                        IO19: Out /dev/video3 /dev/vbi3 hw:1,18
-
-                запуск в отдельном терминале
-                    gst-launch-1.0 udpsrc address=239.10.10.21 port=50006 \
-                        multicast-iface=enp1s0d1 buffer-size=16777216 \
-                        caps="application/x-rtp, \
-                        media=(string)audio, clock-rate=(int)48000, \
-                        encoding-name=(string)L24, channels=(int)2, payload=(int)97" ! \
-                        rtpL24depay ! audioconvert ! \
-                        audio/x-raw,format=S32LE,rate=48000,channels=2 ! \
-                        alsasink device=hw:1,0 sync=false
-
-                звук есть раз в секунду 
-   
-установка  / проверка timings
-    get
-        v4l2-ctl -d /dev/video3 --get-dv-timings
-            DV timings:
-                Active width: 1920
-                Active height: 1080
-                Total width: 2640
-                Total height: 1125
-                Frame format: progressive
-                Polarities: +vsync +hsync
-                Pixelclock: 74250000 Hz (25.00 frames per second)
-                Horizontal frontporch: 0
-                Horizontal sync: 720
-                Horizontal backporch: 0
-                Vertical frontporch: 4
-                Vertical sync: 41
-                Vertical backporch: 0
-                Standards: SDI
-                Flags: CE-video
-
-        v4l2-ctl -d /dev/video3 --list-dv-timings
-                ... too match timings (30)
-    
-    set
-        v4l2-ctl -d /dev/video3 --set-dv-bt-timings index=8 < 1920x1080x25
-                                                    index=13 < 1920x1080x50i
-  
-добавить пользователя iru-l в группу video (чтобы не делать chmod после каждой перезагрузки)
-    sudo usermod -aG video iru-l
-    newgrp video
-
-    check
-    groups | grep video
-        iru-u adm cdrom sudo audio dip video plugdev users lpadmin
-
-
-точное описание всех 64 каналов платы
-    ls /sys/class/forward/fd2110-210018/
+        sudo ./sdi-to-2110 /dev/video0 /dev/video3 239.10.10.20 50004  
+            TX forwarded 25 frames (4147200 bytes)
+            TX forwarded 50 frames (4147200 bytes)
+            TX forwarded 75 frames (4147200 bytes)
+    iru-u 
+        sudo ./2110-to-sdi_v6 /dev/video2 /dev/video0 239.10.10.20 50004 192.168.2.50
+            RX received & played 25 frames (4147200 bytes)
+            RX received & played 50 frames (4147200 bytes)
+            RX received & played 75 frames (4147200 bytes)
